@@ -55,6 +55,13 @@
         inherit inputs;
         pkgs-unstable = importPkgs nixpkgs-unstable darwinPlatform;
       };
+
+      # Orange Pi 5 Plus (RK3588), booting through edk2-rk3588 UEFI on its SPI flash.
+      orangepiPlatform = "aarch64-linux";
+      orangepiArgs = {
+        inherit inputs;
+        pkgs-unstable = importPkgs nixpkgs-unstable orangepiPlatform;
+      };
     in
     {
       nixosConfigurations = {
@@ -101,6 +108,28 @@
             }
           ];
         };
+
+        orangepi = nixpkgs.lib.nixosSystem {
+          pkgs = importPkgs nixpkgs orangepiPlatform;
+          specialArgs = orangepiArgs;
+
+          modules = [
+            ./system/options.nix
+            ./profile/orangepi/configuration.nix
+            quadlet-nix.nixosModules.quadlet
+            microvm.nixosModules.host
+            home-manager.nixosModules.home-manager
+            {
+              home-manager = {
+                extraSpecialArgs = orangepiArgs;
+                useGlobalPkgs = true;
+                useUserPackages = true;
+                backupFileExtension = "hm-backup";
+                users.s1n7ax = import ./profile/orangepi/home.nix;
+              };
+            }
+          ];
+        };
       };
 
       darwinConfigurations = {
@@ -116,8 +145,8 @@
       formatter.${system} = pkgs.nixfmt-tree;
 
       checks.${system} = {
-        # The security_alerts, house_model and energy_meters Home Assistant integrations:
-        # formatting, lint, unit tests and a syntax check of their frontend modules.
+        # The security_alerts, home_dashboard, air_zones and energy_meters Home Assistant
+        # integrations: formatting, lint, unit tests and a syntax check of their frontend modules.
         security-alerts =
           pkgs.runCommand "security-alerts-check"
             {
@@ -139,7 +168,7 @@
               ruff format --check --no-cache .
               ruff check --no-cache .
               python -m pytest
-              for js in security_alerts/frontend/*.js house_model/frontend/*.js house_model/frontend/vendor/*.js; do
+              for js in security_alerts/frontend/*.js home_dashboard/frontend/*.js; do
                 node --check "$js"
               done
               touch $out
@@ -154,6 +183,24 @@
 
         # The tmux workspace session, run against a real tmux server and a fake ssh.
         tmux-workspace = pkgs.callPackage ./system/home-manager/applications/tmux/check.nix { };
+
+        # The desktop's busy check (DigiKam's Import window, disk throughput)
+        # and power-watch's disk sampling, run against fake data.
+        power-profile = pkgs.callPackage ./system/nixos/hardware/power-profile/check.nix { };
+
+        # The remote-agent app's tailnet control and launcher, run against a
+        # fake tailscale and Chrome.
+        remote-agent = pkgs.callPackage ./system/home-manager/applications/remote-agent/check.nix { };
+
+        # The top bar's Bluetooth and Wi-Fi menus; building them shellchecks them.
+        top-bar-menus =
+          let
+            menus = pkgs.callPackage ./system/home-manager/applications/top-bar/package.nix { };
+          in
+          pkgs.linkFarmFromDrvs "top-bar-menus" [
+            menus.bluetooth-menu
+            menus.wifi-menu
+          ];
       };
     };
 

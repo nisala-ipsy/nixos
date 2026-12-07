@@ -12,7 +12,7 @@ import logging
 import math
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import time as dt_time
 from datetime import timedelta
@@ -68,6 +68,7 @@ from .const import (
     CONF_SOUND,
     CONF_TOP_FLOORS,
     CROP,
+    EVENT_DETECTION,
     FFMPEG_TIMEOUT_SECONDS,
     FRAME_TIME_TOLERANCE,
     FULL,
@@ -83,6 +84,7 @@ from .const import (
 from .core.burst import BurstWindow
 from .core.decide import SENT, Decision, decide
 from .core.geometry import Box, Size, scale_box, square_crop, thumbnail_crop
+from .core.parked import HISTORY_EVENTS, VEHICLES, Point, is_parked, parking_zones
 from .core.policy import (
     DETECTION,
     DOOR,
@@ -123,6 +125,9 @@ CLIP_END_CHECK_INTERVAL = timedelta(minutes=5)
 # recording frame is cached only once the recording should exist, so an early
 # look does not stick.
 FULL_FALLBACK_CACHE_AFTER_SECONDS = 10 * 60
+# The parked check waits this long for Frigate's earlier events, so a slow Frigate
+# delays a vehicle's alert and its lights by no more than this.
+HISTORY_TIMEOUT_SECONDS = 3
 
 
 @dataclass
@@ -142,6 +147,7 @@ class AlertEvent:
     snapshot_box: Box | None = None
     clip_start: float | None = None
     clip_end: float | None = None
+    parked: bool = False
 
 
 @dataclass
@@ -547,6 +553,7 @@ class SecurityAlerts:
             burst=self.burst,
             pushes=self.pushes,
             now=now,
+            parked=event.parked,
         )
         if record and decision.rings:
             self.burst.record(event.type, now)
@@ -1015,9 +1022,18 @@ class SecurityAlerts:
         event_id: str,
         start_time: float,
         snapshot: tuple[float, Box] | None,
+        box: Box | None = None,
+        path: Sequence[Point] = (),
     ) -> None:
+        """Alert one Frigate detection; `box` is where the object is now, in detect
+        pixels, and `path` Frigate's path points so far."""
         self._pending_ends[event_id] = _PendingEnd()
         try:
+            parked = await self._async_parked(camera, label, event_id, start_time, box, path)
+            self.hass.bus.async_fire(
+                EVENT_DETECTION,
+                {"camera": camera, "label": label, "event_id": event_id, "parked": parked},
+            )
             event = AlertEvent(
                 kind=DETECTION,
                 type=label,
@@ -1029,12 +1045,48 @@ class SecurityAlerts:
                 snapshot_time=snapshot[0] if snapshot else None,
                 snapshot_box=snapshot[1] if snapshot else None,
                 clip_start=start_time - CLIP_PRE_SECONDS,
+                parked=parked,
             )
             await self.async_handle(event)
         finally:
             pending = self._pending_ends.pop(event_id, None)
         if pending is not None and (pending.end is not None or pending.snapshot is not None):
             await self._async_apply_end(event_id, pending.end, pending.snapshot)
+
+    async def _async_parked(
+        self,
+        camera: str,
+        label: str,
+        event_id: str,
+        start_time: float,
+        box: Box | None,
+        path: Sequence[Point],
+    ) -> bool:
+        """Whether a detection is a parked vehicle that Frigate found again."""
+        size = self.frigate.detect_size(camera)
+        if box is None or size is None:
+            return False
+
+        async def earlier() -> list[Any] | None:
+            try:
+                async with asyncio.timeout(HISTORY_TIMEOUT_SECONDS):
+                    return await self.frigate.events(camera, VEHICLES, HISTORY_EVENTS)
+            except (FrigateError, TimeoutError) as err:
+                _LOGGER.warning(
+                    "Could not read Frigate's earlier events, alerting as usual: %r", err
+                )
+                return None
+
+        return await is_parked(
+            label=label,
+            box=scale_box(box, size, (1, 1)),
+            path=path,
+            event_id=event_id,
+            start_time=start_time,
+            now=time.time(),
+            earlier=earlier,
+            zones=parking_zones(self.frigate.zones(camera)),
+        )
 
     async def async_detection_ended(
         self, event_id: str, end_time: float | None, snapshot: tuple[float, Box] | None

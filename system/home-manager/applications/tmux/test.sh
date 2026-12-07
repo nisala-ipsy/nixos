@@ -185,12 +185,13 @@ screen() {
   tmux capture-pane -p -t "$1"
 }
 
+# The saved panes, without the layouts.
 saved() {
-  cut -f1,3 "$state" | paste -sd ' ' | tr '\t' ':'
+  grep -v '^=' "$state" | cut -f1,3 | paste -sd ' ' | tr '\t' ':'
 }
 
 saved_sessions() {
-  cut -f1,2 "$state" | paste -sd ' ' | tr '\t' ':'
+  grep -v '^=' "$state" | cut -f1,2 | paste -sd ' ' | tr '\t' ':'
 }
 
 # The workspace sessions running on host $1.
@@ -581,6 +582,221 @@ tmux-workspace start
 wait_for '(($(attached homelab "~/v1_2E2_20beta") == 1))' "the workspace to attach to its session again"
 [[ $(started "homelab $t/remote/homelab/v1.2 beta") == 1 ]] || fail "a restart started a new shell in ~/v1.2 beta"
 pass "a folder with characters tmux cannot have in a session name keeps its session"
+
+reset
+
+# --- The workspace menu --------------------------------------------------------
+
+# The workspace's window name, by the focus of the session.
+focused() {
+  tmux display-message -p -t =main: '#{window_name}'
+}
+
+# Opens the workspace menu in a session of its own and waits for it to show.
+# The command runs as it is, not through the fake default shell.
+menu() {
+  rm -f "$t/menu-done"
+  tmux new-session -d -s menu -x 80 -y 20 -- bash -c "tmux-workspace switch; touch '$t/menu-done'; sleep 600"
+  wait_for 'tmux capture-pane -p -t =menu: | grep -q "workspace>"' "the menu to show"
+}
+
+menu_closed() {
+  wait_for '[[ -e $t/menu-done ]]' "the menu to close"
+  tmux kill-session -t =menu
+}
+
+rm -f "$state"
+mkdir -p "$HOME/m1" "$HOME/m2"
+tmux-workspace start
+tmux-workspace add local '~/m1'
+tmux-workspace add local '~/m2'
+wait_for '[[ $(names) == "~ m1 m2" ]]' "three local workspaces"
+
+menu
+tmux send-keys -t =menu: Enter
+menu_closed
+[[ $(focused) == m2 ]] || fail "Enter right after opening the menu on m2 switched to $(focused)"
+pass "the menu opens on the focused workspace"
+
+menu
+tmux send-keys -t =menu: r
+menu_closed
+[[ $(focused) == m1 ]] || fail "r switched to $(focused), not the second workspace"
+menu
+tmux send-keys -t =menu: a
+menu_closed
+[[ $(focused) == "~" ]] || fail "a switched to $(focused), not the first workspace"
+menu
+tmux send-keys -t =menu: s
+menu_closed
+[[ $(focused) == m2 ]] || fail "s switched to $(focused), not the third workspace"
+pass "a, r and s switch to the first, second and third workspace and close the menu"
+
+menu
+tmux send-keys -t =menu: t
+sleep 1
+[[ ! -e $t/menu-done ]] || fail "t closed the menu with only three workspaces"
+tmux send-keys -t =menu: Escape
+menu_closed
+[[ $(focused) == m2 ]] || fail "t or Escape switched to $(focused)"
+pass "a key with no workspace does nothing, and Escape closes the menu without switching"
+
+tmux select-window -t "$(window_id '~')"
+menu
+tmux send-keys -t =menu: S-Down
+wait_for '[[ $(names) == "m1 ~ m2" ]]' "Shift+Down to move ~ down"
+tmux send-keys -t =menu: S-Down
+wait_for '[[ $(names) == "m1 m2 ~" ]]' "Shift+Down to move ~ down again"
+tmux send-keys -t =menu: S-Down
+sleep 1
+[[ $(names) == "m1 m2 ~" ]] || fail "Shift+Down on the last workspace changed the order: '$(names)'"
+tmux send-keys -t =menu: S-Up
+wait_for '[[ $(names) == "m1 ~ m2" ]]' "Shift+Up to move ~ back up"
+tmux send-keys -t =menu: Enter
+menu_closed
+[[ $(focused) == "~" ]] || fail "the highlight did not follow the moved workspace: Enter switched to $(focused)"
+wait_for '[[ $(saved) == "local:~/m1 local:~ local:~/m2" ]]' "the new order to be saved"
+tmux kill-server
+wait_for wrappers_gone "workspace shells to end after kill-server"
+tmux-workspace start
+[[ $(names) == "m1 ~ m2" ]] || fail "a restart lost the order: '$(names)'"
+pass "Shift+Up and Shift+Down move the highlighted workspace, and the order is kept across restarts"
+
+mkdir -p "$HOME/0x"
+tmux-workspace add local '~/0x'
+tmux select-window -t "$(window_id m1)"
+menu
+tmux send-keys -t =menu: S-Up
+sleep 1
+[[ $(names) == "m1 ~ m2 0x" ]] || fail "Shift+Up on the first workspace swapped it with one named 0...: '$(names)'"
+tmux send-keys -t =menu: t
+menu_closed
+[[ $(focused) == 0x ]] || fail "t switched to $(focused), not the fourth workspace"
+tmux-workspace close "$(window_id 0x)"
+pass "Shift+Up on the first workspace leaves the order alone, and t switches to the fourth"
+
+menu
+tmux send-keys -t =menu: / m 2
+wait_for 'tmux capture-pane -p -t =menu: | grep -q "filter> m2"' "the filter to take m2"
+tmux send-keys -t =menu: Enter
+menu_closed
+[[ $(focused) == m2 ]] || fail "filtering for m2 switched to $(focused)"
+pass "/ turns filtering on"
+
+reset
+
+# --- Splitting ----------------------------------------------------------------
+
+# The panes of window $1, in order: id, position and size.
+panes() {
+  tmux list-panes -t "$1" -F '#{pane_id} #{pane_left},#{pane_top} #{pane_width}x#{pane_height}'
+}
+
+first_window() {
+  tmux list-windows -t =main -F '#{window_id}' | head -1
+}
+
+pane_count() {
+  tmux list-panes -t "$1" | grep -c .
+}
+
+# The positions and sizes of window $1's panes, without their ids.
+arrangement() {
+  panes "$1" | cut -d' ' -f2- | paste -sd ' '
+}
+
+mkdir -p "$HOME/sp" "$HOME/sp-other"
+printf 'local\t-\t~/sp\n' >"$state"
+tmux-workspace start
+wait_for '(($(started "local $HOME/sp") == 1))' "a local shell in ~/sp"
+w=$(window_id sp)
+first=$(panes "$w" | cut -d' ' -f1)
+tmux-workspace split v "$first"
+wait_for '(($(started "local $HOME/sp") == 2))' "a second local shell in ~/sp"
+below=$(panes "$w" | sed -n 2p)
+[[ ${below#* } == 0,* && ${below#* } != 0,0* ]] || fail "split v did not open a pane below: $(panes "$w" | paste -sd '|')"
+[[ $(tmux display-message -p -t "$w" '#{pane_id}') == "${below%% *}" ]] || fail "split v did not focus the new pane"
+tmux-workspace split h "${below%% *}"
+wait_for '(($(started "local $HOME/sp") == 3))' "a third local shell in ~/sp"
+right=$(panes "$w" | sed -n 3p)
+[[ ${right#* } != 0,* ]] || fail "split h did not open a pane to the right: $(panes "$w" | paste -sd '|')"
+pass "split v and split h open a focused pane below and to the right, in the workspace's folder"
+
+tmux send-keys -t "${right%% *}" "cd $HOME/sp-other" Enter
+wait_for '[[ $(saved) == "local:~/sp +:~/sp +:~/sp-other" ]]' "the panes and the new folder to be saved"
+grep -q '^=	' "$state" || fail "no layout was saved: $(paste -sd '|' "$state")"
+layout=$(arrangement "$w")
+tmux kill-server
+wait_for wrappers_gone "workspace shells to end after kill-server"
+tmux-workspace start
+w=$(first_window)
+[[ -n $w && $(pane_count "$w") == 3 ]] || fail "a restart did not bring back three panes: '$(names)'"
+[[ $(arrangement "$w") == "$layout" ]] || fail "a restart changed the layout: '$(arrangement "$w")', was '$layout'"
+[[ $(tmux list-panes -t "$w" -F '#{@ws_dir}' | paste -sd ' ') == "~/sp ~/sp ~/sp-other" ]] ||
+  fail "a restart put the folders in other panes: $(tmux list-panes -t "$w" -F '#{@ws_dir}' | paste -sd ' ')"
+wait_for '(($(started "local $HOME/sp-other") == 1))' "the moved pane to come back in its folder"
+[[ $(started "local $HOME/sp") == 5 ]] || fail "a restart opened $(($(started "local $HOME/sp") - 3)) shells in ~/sp, not two"
+pass "a restart brings back a workspace's panes, their layout and each one's folder"
+
+tmux send-keys -t "$(panes "$w" | sed -n 2p | cut -d' ' -f1)" 0 Enter
+wait_for '(($(pane_count "$w") == 2))' "the pane to close after exit"
+wait_for '[[ $(saved) == "local:~/sp +:~/sp-other" ]]' "exit to forget the pane"
+tmux kill-server
+wait_for wrappers_gone "workspace shells to end after kill-server"
+tmux-workspace start
+w=$(first_window)
+[[ $(pane_count "$w") == 2 ]] || fail "an exited pane came back after a restart"
+pass "exit in a pane closes it and it does not come back"
+
+for _ in 1 2 3 4 5; do
+  tmux-workspace split h "$(panes "$w" | tail -1 | cut -d' ' -f1)"
+done
+wait_for '(($(pane_count "$w") == 7))' "seven panes side by side"
+wait_for '[[ $(grep -c . "$state") == 8 ]]' "the seven panes and their layout to be saved"
+layout=$(arrangement "$w")
+tmux kill-server
+wait_for wrappers_gone "workspace shells to end after kill-server"
+tmux-workspace start
+w=$(first_window)
+[[ $(pane_count "$w") == 7 && $(arrangement "$w") == "$layout" ]] ||
+  fail "a restart did not bring back seven panes side by side: $(arrangement "$w"), was $layout"
+pass "a restart brings back more panes than fit in a window's default size"
+tmux kill-server
+wait_for wrappers_gone "workspace shells to end after kill-server"
+printf 'local\t-\t~/sp\n' >"$state"
+tmux-workspace start
+
+tmux-workspace add homelab '~/Workspace/nixos'
+wait_for '(($(started "homelab $t/remote/homelab/Workspace/nixos") == 1))' "a homelab shell"
+w=$(window_id homelab:nixos)
+touch "$t/down-homelab"
+tmux-workspace split h "$(panes "$w" | cut -d' ' -f1)"
+[[ $(pane_count "$w") == 1 ]] || fail "a split opened a pane while its host was unreachable"
+rm "$t/down-homelab"
+pass "a split of a remote workspace opens nothing while its host cannot be reached"
+
+tmux-workspace split h "$(panes "$w" | cut -d' ' -f1)"
+wait_for '(($(started "homelab $t/remote/homelab/Workspace/nixos") == 2))' "a second homelab shell in the workspace's folder"
+wait_for '[[ $(sessions homelab) == "~/Workspace/nixos ~/Workspace/nixos+2" ]]' "the split pane to get a session of its own"
+pass "a split of a remote workspace opens a shell on its host, in its folder, in a session of its own"
+
+split_pane=$(panes "$w" | sed -n 2p | cut -d' ' -f1)
+tmux send-keys -t "$split_pane" busy Enter
+wait_for '(($(jobs_running) == 1))' "a busy job in the remote split pane"
+drop homelab
+wait_for '(($(attached homelab "~/Workspace/nixos+2") == 0))' "the split pane's connection to drop"
+wait_for '(($(attached homelab "~/Workspace/nixos+2") == 1))' "the split pane to reconnect"
+[[ $(jobs_running) == 1 && $(started "homelab $t/remote/homelab/Workspace/nixos") == 2 ]] ||
+  fail "a dropped connection ended or restarted the split pane's shell"
+tmux kill-server
+wait_for wrappers_gone "workspace shells to end after kill-server"
+tmux-workspace start
+w=$(window_id homelab:nixos)
+[[ $(pane_count "$w") == 2 ]] || fail "a restart did not bring back the remote split"
+wait_for '(($(attached homelab "~/Workspace/nixos+2") == 1))' "the remote split to attach to its session again"
+[[ $(jobs_running) == 1 && $(started "homelab $t/remote/homelab/Workspace/nixos") == 2 ]] ||
+  fail "a restart ended or restarted the remote split's shell"
+pass "a remote split pane keeps running through a dropped connection and a restart"
 
 reset
 

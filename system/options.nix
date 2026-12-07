@@ -199,6 +199,29 @@ with lib;
       zathura = {
         enable = mkEnableOption "Zathura document viewer";
       };
+
+      top-bar = {
+        enable = mkEnableOption "the top bar (Waybar) on every monitor: workspaces, the time, Bluetooth, Wi-Fi and volume, plus the Tailscale item with `features.desktop.remote-agent`";
+      };
+
+      remote-agent = {
+        enable = mkEnableOption "the remote-agent app: a Chrome app window for the remote-agent board that reaches the tailnet through a user-level, userspace tailscaled; nothing else on the machine reaches the tailnet (doc/adr/0003)";
+        url = mkOption {
+          type = types.str;
+          default = "https://remote-agent.tail73fb28.ts.net";
+          description = "Address of the remote-agent board the app opens.";
+        };
+        hostname = mkOption {
+          type = types.str;
+          default = "desktop";
+          description = "This machine's node name on the tailnet.";
+        };
+        proxyPort = mkOption {
+          type = types.port;
+          default = 1055;
+          description = "Port of the user tailscaled's SOCKS5 proxy on 127.0.0.1, the app's only way into the tailnet.";
+        };
+      };
     };
 
     security = {
@@ -374,10 +397,15 @@ with lib;
               default = 128;
               description = "Busy while the default-route interface moves at least this many KiB/s (received + sent), averaged over busy.window seconds. The dev VM's traffic goes through the host's interface.";
             };
+            diskKiBps = mkOption {
+              type = types.ints.positive;
+              default = 1024;
+              description = "Busy while the physical disks (NVMe, SATA, USB drives, card readers) read and write at least this many KiB/s together, averaged over busy.window seconds: a file copy from any program keeps the PC awake. Other heavy disk work, such as installing a game, counts too. The dev VM's disk images live on the host's disks.";
+            };
             window = mkOption {
               type = types.ints.between 10 600;
               default = 60;
-              description = "Seconds the CPU and network averages cover (sampled by the power-watch user unit every 5 s).";
+              description = "Seconds the CPU, network and disk averages cover (sampled by the power-watch user unit every 5 s).";
             };
             agentProcesses = mkOption {
               type = types.listOf (types.strMatching "[^/[:cntrl:]]{1,15}");
@@ -458,6 +486,10 @@ with lib;
       monitoring = {
         enable = mkEnableOption "Network monitoring tools";
       };
+
+      tailscale = {
+        enable = mkEnableOption "Tailscale (remote access over the hosted tailnet)";
+      };
     };
 
     readAloud = {
@@ -490,10 +522,6 @@ with lib;
     };
 
     homelab = {
-      wireguard = {
-        enable = mkEnableOption "Wireguard VPN";
-      };
-
       frigate = {
         enable = mkEnableOption "Frigate NVR";
       };
@@ -769,6 +797,13 @@ with lib;
               type = types.bool;
               default = false;
               description = "Official Atlassian remote MCP (Jira, Confluence, etc. via https://mcp.atlassian.com/v2/mcp; OAuth in the client)";
+            };
+          };
+          digitalocean = {
+            enable = mkOption {
+              type = types.bool;
+              default = false;
+              description = "Official DigitalOcean remote MCP (https://mcp.digitalocean.com/mcp; OAuth in the client)";
             };
           };
           slack = {

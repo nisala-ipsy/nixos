@@ -1,0 +1,650 @@
+// The Frequent tab: the office drawn in 3D (room-3d.js) with everything for the AC on it, the
+// way a car shows its climate: the air streams from the AC to where it lands and is dragged to
+// aim it, the spots light up and are tapped on and off, and the fan, swing and automation sit in
+// the room's bar under the AC. The ceiling lights are tapped on the room too; their cards stay.
+// Look: Night — dark, quiet, warm light and cool air.
+
+const AC = "climate.panasonic_ac_panasonic_ac";
+const STATUS = "sensor.air_zones_status";
+const AUTOMATION = "switch.air_zones_automation";
+const ROOM_TEMP = "sensor.t_office_tempeture_sensor_temperature";
+// Fills the tank in about 30 minutes; an HA automation turns it off after 30.
+const PUMP = "switch.p_water_pump";
+const PUMP_MINUTES = 30;
+const LIGHTS = [
+  { entity: "light.b_office_srinesh", name: "Srinesh" },
+  { entity: "light.b_office_nidu", name: "Nidu" },
+];
+// The room in plan units (5 cm), as room-3d.js draws it, and the spots' tap areas around their
+// furniture, which stands up to SPOT_H metres.
+const PLAN = [67.1, 89.5];
+const SPOT_H = 1.1;
+const SPOTS = {
+  my_desk: { name: "My desk", rect: [2, 2, 31, 26] },
+  bed: { name: "Bed", rect: [20, 30.5, 45, 28.5] },
+  wife_desk: { name: "Wife's desk", rect: [2, 62.5, 31.5, 25] },
+};
+// Ceiling lights, where room-3d.js hangs them; they are marked on the floor under them.
+const LIGHT_AT = { "light.b_office_srinesh": [33.5, 12], "light.b_office_nidu": [33.5, 77.5] };
+const AC_AT = [33.5, 84.9];
+const AC_RECT = [24.5, 84, 18, 5];
+// Heights in metres, as room-3d.js builds them: the AC's outlet and box, and where the air lands,
+// about as high as someone sitting or lying.
+const AC_Y = 2.1;
+const AC_TOP = 2.35;
+const LAND_Y = 0.6;
+// The plan straight from above, as it is drawn until the 3D room is ready, or without WebGL. The
+// room's own view has the same shape: `at` places a plan point at a height on the picture, and
+// `floor` finds the plan point at a height under a picture point.
+const FLAT = { aspect: PLAN[0] / PLAN[1], at: (p) => p, floor: (p) => p };
+// Where the air lands for a louver position, fanning out from the AC: up/down picks how far it
+// throws (1 reaching the far wall … 5 the lowest, which still lands on the bed, not under the AC),
+// left/right how far it bends (5 far left … 1 far right, as the louver icons draw it). Each step
+// throws further than the last, so the further out, the more of the room a step covers. The saved
+// aims land on their spots: the bed V5/H2 and V5/H3, wife's desk V5/H5, my desk V2/H5. 0 is the
+// AC's own swing across that axis.
+const THROWS = [83, 68, 54, 42, 33];
+const BENDS = [1, 0.4, 0, -0.4, -1];
+const SPREAD = 25;
+const landing = (v, h) => {
+  const r = THROWS[(v || 3) - 1];
+  const dx = BENDS[(h || 3) - 1] * SPREAD;
+  return [AC_AT[0] + dx, AC_AT[1] - Math.sqrt(r * r - dx * dx)].map((n) => +n.toFixed(2));
+};
+// The landing ring grows with the throw, as the air spreads the further it goes.
+const reach = ([x, y]) => +(1.5 + Math.hypot(x - AC_AT[0], y - AC_AT[1]) / 22).toFixed(2);
+const AIMS = THROWS.flatMap((_, v) => BENDS.map((_, h) => [v + 1, h + 1]));
+// The louver position landing nearest a point on the plan, as [v, h].
+const nearest = ([x, y]) => AIMS.reduce((best, aim) => {
+  const dist = (a) => Math.hypot(landing(...a)[0] - x, landing(...a)[1] - y);
+  return dist(aim) < dist(best) ? aim : best;
+});
+const fixed = (p) => p.map((n) => n.toFixed(2)).join(" ");
+// The air's way from the AC to where it lands, as `view` shows it: bending out to the side it is
+// aimed and staying up before it falls onto the spot. Always 16 steps, so a sweep can morph it.
+const curve = (view, [x, y]) => {
+  const [ax, ay] = AC_AT;
+  const [cx, cy] = [(ax + x) / 2 + (x < ax ? 8 : -8), (ay + y) / 2];
+  const steps = Array.from({ length: 17 }, (_, i) => {
+    const t = i / 16;
+    const u = 1 - t;
+    return view.at([u * u * ax + 2 * u * t * cx + t * t * x, u * u * ay + 2 * u * t * cy + t * t * y], (1 - t * t) * AC_Y + t * t * LAND_Y);
+  });
+  return `M${steps.map(fixed).join(" L")}`;
+};
+// The landing ring, a circle on the plan, as `view` shows it.
+const ring = (view, [x, y]) => {
+  const r = reach([x, y]);
+  const across = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) / 2;
+  const [cx, cy] = view.at([x, y], LAND_Y);
+  return { cx, cy, rx: across(view.at([x - r, y], LAND_Y), view.at([x + r, y], LAND_Y)), ry: across(view.at([x, y - r], LAND_Y), view.at([x, y + r], LAND_Y)) };
+};
+// The outline around points on the picture, for a tap area that covers a piece however it is seen.
+const hull = (points) => {
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list) => {
+    const h = [];
+    for (const p of list) {
+      while (h.length > 1 && cross(h.at(-2), h.at(-1), p) <= 0) h.pop();
+      h.push(p);
+    }
+    return h.slice(0, -1);
+  };
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  return [...half(sorted), ...half(sorted.reverse())];
+};
+// A box standing on the plan's `rect` = [x, y, w, h] from y0 to y1 metres, as `view` shows it.
+const outline = (view, [x, y, w, h], y0, y1) => hull([[x, y], [x + w, y], [x + w, y + h], [x, y + h]].flatMap((p) => [view.at(p, y0), view.at(p, y1)]));
+const bounds = (pts) => [0, 1].map((i) => [Math.min(...pts.map((p) => p[i])), Math.max(...pts.map((p) => p[i]))]);
+const polygon = (pts) => `<polygon points="${pts.map((p) => p.map((n) => n.toFixed(2)).join(",")).join(" ")}"/>`;
+// The MirAIe AC's modes; the AC's own lists win when it reports them. "off" is not a fan speed.
+const FANS = ["low", "medium", "high", "auto"];
+// The AC's own swing on an axis, drawn as a sweeping arc: up/down seen from the side, left/right
+// seen from above as on the plan.
+// Each is placed so the drawing sits centred in its button.
+const AT = { V: { ac: '<rect x="1" y="3" width="6" height="4" rx="1"/>', from: [7.5, 6], swing: [0, 90] },
+  H: { ac: '<rect x="7" y="17.5" width="10" height="3.5" rx="1"/>', from: [12, 16], swing: [-140, -40] } };
+const pt = ([x, y], deg, r) => [x + r * Math.cos((deg * Math.PI) / 180), y + r * Math.sin((deg * Math.PI) / 180)].map((v) => +v.toFixed(2));
+// An arrowhead at `tip`, pointing along `deg`.
+const head = (tip, deg) => `M${pt(tip, deg + 145, 4.5)} L${tip} L${pt(tip, deg - 145, 4.5)}`;
+const swingIcon = (axis) => {
+  const { ac, from, swing } = AT[axis];
+  const [a, b] = swing.map((d) => pt(from, d, 13));
+  return `<svg class="louver" viewBox="0 0 24 24" aria-hidden="true">${ac}<path d="M${a} A13 13 0 0 1 ${b} ${head(a, swing[0] - 90)} ${head(b, swing[1] + 90)}"/></svg>`;
+};
+// A louver mode the plan knows: V/H 0–5.
+const known = (m) => /^[VH][0-5]$/.test(m);
+
+const BULB = "M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2M9 21a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-1H9z";
+const ICON = {
+  auto: `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16m.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>`,
+  bulb: `<svg viewBox="0 0 24 24"><path fill="currentColor" d="${BULB}"/></svg>`,
+  pump: `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3.2s-6 6.6-6 10.8a6 6 0 0 0 12 0c0-4.2-6-10.8-6-10.8m0 15.3a4.5 4.5 0 0 1-4.5-4.5h2a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`,
+  power: `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M13 3h-2v10h2zm4.83 2.17-1.42 1.42A6.92 6.92 0 0 1 19 12a7 7 0 1 1-11.42-5.42L6.17 5.17A9 9 0 1 0 21 12a8.94 8.94 0 0 0-3.17-6.83"/></svg>`,
+};
+
+// A light's colour while it is on, or null.
+const lightColor = (st) => (st?.state === "on" ? (st.attributes.rgb_color ?? [255, 181, 77]) : null);
+const escape = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const clock = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+// The room in 3D under the plan, one for every card: HA rebuilds cards on view and dashboard
+// changes, and each would hold a WebGL context. Without WebGL the plan stays flat. Loaded at
+// the card's own version, as the files are served with long cache headers.
+let room;
+const room3d = () => (room ??= import(`./room-3d.js${new URL(import.meta.url).search}`).then(({ Room3D }) => new Room3D()));
+
+class FrequentCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.shadowRoot.addEventListener("click", (ev) => this.onClick(ev));
+    this.shadowRoot.addEventListener("pointerdown", (ev) => this.dragStart(ev));
+    this.shadowRoot.addEventListener("pointermove", (ev) => this.dragMove(ev));
+    this.shadowRoot.addEventListener("pointerup", (ev) => this.dragEnd(ev, true));
+    this.shadowRoot.addEventListener("pointercancel", (ev) => this.dragEnd(ev, false));
+    // touch-action doesn't reach SVG children in Chromium, so a finger on the handle would scroll the
+    // page and cancel the drag; only a touch that starts on the handle is kept from scrolling.
+    this.shadowRoot.addEventListener("touchstart", (ev) => ev.target.closest?.(".handle") && ev.preventDefault(), { passive: false });
+    this.shadowRoot.addEventListener("change", (ev) => this.onChange(ev));
+    // From auto the slider sits on the lowest speed, and picking that fires no change (nor, on a
+    // touch screen, a click), so letting go of it sends the speed unless change just did.
+    this.shadowRoot.addEventListener("pointerup", (ev) => {
+      const t = ev.target;
+      // A disabled slider (AC off) still gets pointerup.
+      if (t.dataset?.action !== "fan-speed" || t.disabled) return;
+      setTimeout(() => {
+        const sent = Date.now() - (this.fanSentAt ?? 0) < 1000;
+        if (!sent && this._hass.states[AC]?.attributes.fan_mode === "auto") this.setSpeed(t);
+      }, 150);
+    });
+    this.resized = new ResizeObserver(() => this.drawRoom());
+  }
+
+  connectedCallback() {
+    this.resized.observe(this);
+    // The room's view moves everything on the plan, so it is drawn again on it.
+    room3d().then((room) => {
+      this.room3d = room;
+      if (this._hass) this.render();
+    }).catch((err) => console.warn("frequent-card: no 3D room", err));
+  }
+
+  disconnectedCallback() {
+    this.resized.disconnect();
+  }
+
+  get view() {
+    return this.room3d ?? FLAT;
+  }
+
+  // A render replaces the plan's box, so the canvas moves into the new one; it keeps its picture,
+  // so it is drawn again only when its size or the AC changes.
+  drawRoom() {
+    const box = this.shadowRoot.querySelector(".room3d");
+    if (!this.room3d || !box || !box.clientWidth) return;
+    if (this.room3d.canvas.parentNode !== box) box.replaceChildren(this.room3d.canvas);
+    const states = this._hass.states;
+    const shown = {
+      acOn: this.acOn(),
+      spots: Object.keys(SPOTS).filter((k) => states[`switch.air_zones_${k}`]?.state === "on"),
+      lights: Object.fromEntries(LIGHTS.map(({ entity }) => [entity, lightColor(states[entity])])),
+    };
+    const look = JSON.stringify([box.clientWidth, window.devicePixelRatio, shown]);
+    if (look !== this.room3d.look) {
+      this.room3d.look = look;
+      this.room3d.draw(box.clientWidth, shown);
+    }
+    this.shadowRoot.querySelector(".plan-box").classList.add("solid");
+  }
+
+  setConfig(config) {
+    this.config = config;
+  }
+
+  getCardSize() {
+    return 12;
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    // Only the entities the card shows: a render resets a brightness slider mid-drag.
+    const key = this.watched().map((id) => {
+      const s = hass.states[id];
+      return s ? `${s.state}|${s.last_updated}` : "";
+    }).join(",");
+    if (key !== this.key) {
+      this.key = key;
+      // A render mid-drag would drop the stream being dragged; it waits for the drop.
+      if (this.drag) this.drag.stale = true;
+      else this.render();
+    }
+  }
+
+  watched() {
+    return [AC, STATUS, AUTOMATION, ROOM_TEMP, PUMP, ...LIGHTS.map((l) => l.entity), ...Object.keys(SPOTS).map((k) => `switch.air_zones_${k}`)];
+  }
+
+  call(domain, service, data) {
+    this._hass.callService(domain, service, data);
+  }
+
+  onClick(ev) {
+    const t = ev.target.closest("[data-action]");
+    if (!t) return;
+    const d = t.dataset;
+    switch (d.action) {
+      case "all-power": return this.allPower();
+      case "pump": return this.pump();
+      case "confirm-yes": { const run = this.confirming.run; this.confirming = null; this.render(); return run(); }
+      case "confirm-no": this.confirming = null; return this.render();
+      case "spot": return this.call("switch", "toggle", { entity_id: `switch.air_zones_${d.spot}` });
+      case "power": return this.call("climate", this.acOn() ? "turn_off" : "turn_on", { entity_id: AC });
+      case "auto": return this.call("switch", "toggle", { entity_id: AUTOMATION });
+      case "fan": return this.call("climate", "set_fan_mode", { entity_id: AC, fan_mode: d.mode });
+      case "swing": {
+        // Swing on an axis is its 0; off goes back to the middle of it.
+        const [v, h] = this.aim();
+        return this.aimAt(d.axis === "V" ? (v ? 0 : 3) : v, d.axis === "H" ? (h ? 0 : 3) : h);
+      }
+      case "light": return this.call("light", "toggle", { entity_id: d.entity });
+    }
+  }
+
+  // The AC's louver positions; a mode the drawings don't know (not V/H 0–5) is drawn at the middle.
+  aim() {
+    const attrs = this._hass.states[AC]?.attributes ?? {};
+    const aim = [attrs.swing_mode, attrs.swing_horizontal_mode].map((m) => (m && known(m) ? Number(m.slice(1)) : 3));
+    // A dropped aim stays drawn until HA reports it, for at most 15 s, so the air doesn't jump back.
+    const sent = this.sent;
+    if (sent && Date.now() < sent.until && sent.aim.join() !== aim.join()) return sent.aim;
+    this.sent = null;
+    return aim;
+  }
+
+  // Sends only the axes that change: each is its own call, and the AC answers each.
+  aimAt(v, h) {
+    const [cv, ch] = this.aim();
+    this.sent = { aim: [v, h], until: Date.now() + 15000 };
+    if (v !== cv) this.call("climate", "set_swing_mode", { entity_id: AC, swing_mode: `V${v}` });
+    if (h !== ch) this.call("climate", "set_swing_horizontal_mode", { entity_id: AC, swing_horizontal_mode: `H${h}` });
+  }
+
+  // Dragging the air's landing point snaps it to the nearest louver position and sends it on drop.
+  // It starts only once the pointer moves: a tap on the handle goes to whatever is under it.
+  dragStart(ev) {
+    const handle = ev.target.closest?.(".handle");
+    if (!handle || !this.acOn()) return;
+    ev.preventDefault();
+    handle.setPointerCapture(ev.pointerId);
+    const svg = handle.ownerSVGElement;
+    this.drag = { id: ev.pointerId, svg, handle, air: svg.querySelector(".air"), from: [ev.clientX, ev.clientY], moved: false };
+  }
+
+  dragMove(ev) {
+    const drag = this.drag;
+    if (!drag || ev.pointerId !== drag.id) return;
+    if (!drag.moved && Math.hypot(ev.clientX - drag.from[0], ev.clientY - drag.from[1]) < 6) return;
+    drag.moved = true;
+    drag.svg.classList.add("dragging");
+    const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(drag.svg.getScreenCTM().inverse());
+    const [px, py] = this.view.floor([p.x, p.y], LAND_Y);
+    const x = Math.min(Math.max(px, 0), PLAN[0]);
+    const y = Math.min(Math.max(py, 0), PLAN[1]);
+    drag.aim = nearest([x, y]);
+    const { air, handle } = drag;
+    const at = landing(...drag.aim);
+    air.classList.remove("sweep");
+    for (const path of air.querySelectorAll("path")) path.setAttribute("d", curve(this.view, at));
+    air.querySelectorAll("animate").forEach((a) => a.remove());
+    for (const e of air.querySelectorAll("ellipse")) for (const [k, v] of Object.entries(ring(this.view, at))) e.setAttribute(k, v.toFixed(2));
+    handle.setAttribute("transform", `translate(${fixed(this.view.at(at, LAND_Y))})`);
+  }
+
+  dragEnd(ev, drop) {
+    const drag = this.drag;
+    if (!drag || ev.pointerId !== drag.id) return;
+    this.drag = null;
+    if (!drag.moved) {
+      // A tap: the spot, light or AC under the handle gets it.
+      const under = this.shadowRoot.elementsFromPoint(ev.clientX, ev.clientY).find((el) => !el.closest(".handle") && el.closest("[data-action]"));
+      if (drag.stale) this.render();
+      if (drop && under) this.onClick({ target: under });
+      return;
+    }
+    if (drop) this.aimAt(...drag.aim);
+    this.render();
+  }
+
+  setSpeed(input) {
+    const speeds = (this._hass.states[AC]?.attributes.fan_modes ?? FANS).filter((m) => !["off", "auto"].includes(m));
+    this.call("climate", "set_fan_mode", { entity_id: AC, fan_mode: speeds[Number(input.value)] });
+  }
+
+  onChange(ev) {
+    const t = ev.target;
+    if (t.dataset.action === "fan-speed") {
+      this.fanSentAt = Date.now();
+      this.setSpeed(t);
+    } else if (t.dataset.action === "brightness") {
+      this.call("light", "turn_on", { entity_id: t.dataset.entity, brightness_pct: Number(t.value) });
+    }
+  }
+
+  // Off takes the office lights with it; on brings back only the AC.
+  allPower() {
+    if (!this.acOn()) return this.call("climate", "turn_on", { entity_id: AC });
+    this.call("climate", "turn_off", { entity_id: AC });
+    this.call("light", "turn_off", { entity_id: LIGHTS.map((l) => l.entity) });
+  }
+
+  // Stopping the pump early, or filling a tank that was filled in the last day, is asked first.
+  async pump() {
+    if (this._hass.states[PUMP]?.state === "on") {
+      return this.ask("Turn off the water pump?", "The tank may not be full yet.", "Turn off", () => this.call("switch", "turn_off", { entity_id: PUMP }));
+    }
+    let ran;
+    try {
+      ran = await this.lastPumpRun();
+    } catch {
+      return this.ask("Turn on the water pump?", "Couldn't check when it last ran.", "Turn on", () => this.call("switch", "turn_on", { entity_id: PUMP }));
+    }
+    if (!ran) return this.call("switch", "turn_on", { entity_id: PUMP });
+    const when = ran.toDateString() === new Date().toDateString() ? `today at ${clock(ran)}` : `yesterday at ${clock(ran)}`;
+    this.ask("Run the water pump again?", `It already ran ${when}. The tank is probably still full.`, "Turn on", () => this.call("switch", "turn_on", { entity_id: PUMP }));
+  }
+
+  // When the pump last started in the past 24 hours, or null.
+  async lastPumpRun() {
+    const start = new Date(Date.now() - 24 * 3600 * 1000);
+    const res = await this._hass.callWS({ type: "history/history_during_period", start_time: start.toISOString(),
+      entity_ids: [PUMP], minimal_response: true, no_attributes: true, significant_changes_only: false });
+    const runs = (res[PUMP] ?? []).filter((e) => e.s === "on");
+    return runs.length ? new Date(Math.max(start.getTime(), runs.at(-1).lu * 1000)) : null;
+  }
+
+  ask(title, text, yes, run) {
+    this.confirming = { title, text, yes, run };
+    this.render();
+  }
+
+  acOn() {
+    const s = this._hass.states[AC]?.state;
+    return !!s && !["off", "unavailable", "unknown"].includes(s);
+  }
+
+  statusLine(status, ac) {
+    const a = status?.attributes ?? {};
+    const names = (a.targets ?? []).map((t) => SPOTS[t === "bed_sleep" ? "bed" : t].name);
+    switch (status?.state) {
+      case "ac_off": return ac?.state === "unavailable" ? "AC unreachable" : "AC is off";
+      case "paused": return "Automation off · you're steering";
+      case "holding": return `Keeping your change until ${clock(a.hold_until)}`;
+      case "idle": return "No spot needs air";
+      case "aimed": return `Cooling ${names[0]}${a.asleep_since ? (a.fan !== "high" ? " · gentle" : " · asleep") : ""}`;
+      case "sweeping": return `Sweeping ${names.join(" → ")}`;
+      default: return "Air zones not loaded";
+    }
+  }
+
+  // The air from the AC to where it lands: an animated stream, a landing ring and the handle to
+  // drag it by. A swinging axis sweeps the stream across its row or column.
+  air(fan) {
+    const view = this.view;
+    const [v, h] = this.aim();
+    const steps = (n) => (n ? [n] : [1, 2, 3, 4, 5, 4, 3, 2]);
+    const vs = steps(v);
+    const hs = steps(h);
+    const frames = Array.from({ length: Math.max(vs.length, hs.length) }, (_, i) => landing(vs[i % vs.length], hs[i % hs.length]));
+    const at = landing(v, h);
+    const path = curve(view, at);
+    const sweep = frames.length > 1;
+    const loop = [...frames, frames[0]];
+    const anim = (attr, values) => (sweep ? `<animate attributeName="${attr}" dur="${frames.length * 1.4}s" repeatCount="indefinite" values="${values.join(";")}"/>` : "");
+    const d = anim("d", loop.map((p) => curve(view, p)));
+    const width = { low: 0.6, medium: 0.9, high: 1.3 }[fan] ?? 1;
+    const rings = loop.map((p) => ring(view, p));
+    const landed = ring(view, at);
+    const ringEl = `<ellipse ${Object.entries(landed).map(([k, n]) => `${k}="${n.toFixed(2)}"`).join(" ")}>${Object.keys(landed).map((k) => anim(k, rings.map((r) => r[k].toFixed(2)))).join("")}</ellipse>`;
+    const grid = AIMS.map((a) => view.at(landing(...a), LAND_Y)).map(([x, y]) => `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r=".7"/>`).join("");
+    return `<g class="grid">${grid}</g>
+      <g class="air ${fan === "low" ? "slow" : ""} ${sweep ? "sweep" : ""}" style="--w:${width}">
+        <path d="${path}">${d}</path><path d="${path}" class="b">${d}</path><path d="${path}" class="c">${d}</path>${ringEl}</g>
+      <g class="handle" transform="translate(${fixed(view.at(at, LAND_Y))})" role="slider" aria-label="Drag to aim the air"><circle class="hit" r="7"/><circle class="knob" r="2.4"/></g>`;
+  }
+
+  plan(states) {
+    const view = this.view;
+    const on = this.acOn();
+    const fan = states[AC]?.attributes.fan_mode;
+    const spots = Object.entries(SPOTS).map(([k, s]) => {
+      const active = states[`switch.air_zones_${k}`]?.state === "on";
+      const [x, y, w, h] = s.rect;
+      // The name sits on the floor along the spot's edge nearest the camera, clear of the air.
+      const [lx, ly] = [view.at([x + w / 2, y]), view.at([x + w / 2, y + h])].reduce((a, b) => (b[1] > a[1] ? b : a));
+      return `<g class="spot ${active ? "on" : ""}" data-action="spot" data-spot="${k}" role="button" aria-label="${s.name}" aria-pressed="${active}">
+        ${polygon(outline(view, s.rect, 0, SPOT_H))}
+        <text x="${lx.toFixed(2)}" y="${(ly - 1.2).toFixed(2)}">${s.name}</text></g>`;
+    }).join("");
+    const lights = LIGHTS.map(({ entity, name }) => {
+      const [x, y] = view.at(LIGHT_AT[entity]).map((n) => +n.toFixed(2));
+      const rgb = lightColor(states[entity]);
+      return `<g class="ceiling ${rgb ? "on" : ""}" data-action="light" data-entity="${entity}" role="button" aria-label="Toggle ${name} light" aria-pressed="${!!rgb}" style="${rgb ? `--glow:rgb(${rgb.join(",")})` : ""}">
+        <circle class="hit" cx="${x}" cy="${y}" r="5.5"/><circle class="badge" cx="${x}" cy="${y}" r="2.6"/>
+        <svg x="${(x - 1.7).toFixed(2)}" y="${(y - 1.7).toFixed(2)}" width="3.4" height="3.4" viewBox="0 0 24 24"><path d="${BULB}"/></svg>
+        <text x="${(x + 3.6).toFixed(2)}" y="${(y + 0.8).toFixed(2)}">${name}</text></g>`;
+    }).join("");
+    const air = on ? this.air(fan) : "";
+    const ac = outline(view, AC_RECT, AC_Y, AC_TOP);
+    const [[, acRight], [acTop, acBottom]] = bounds(ac);
+    // Marked solid as it is built once the room is drawn, so the flat outlines never flash in.
+    return `<div class="plan-box ${this.room3d ? "solid" : ""}"><div class="room3d"></div>
+      <svg class="plan" viewBox="0 0 ${PLAN[0]} ${(PLAN[0] / view.aspect).toFixed(2)}" role="img" aria-label="Office plan">
+      <rect class="room" x="1" y="1" width="${PLAN[0] - 2}" height="${PLAN[1] - 2}" rx="1.5"/>
+      ${spots}
+      ${lights}
+      <g class="ac ${on ? "on" : ""}" data-action="power" role="button" aria-label="AC power">${polygon(ac)}
+        <text x="${(acRight + 1.5).toFixed(2)}" y="${((acTop + acBottom) / 2 + 1).toFixed(2)}">AC</text></g>
+      ${air}
+    </svg></div>`;
+  }
+
+  // The bar under the room, beside the AC: fan and swing, then the automation.
+  bar(states) {
+    const on = this.acOn();
+    const attrs = states[AC]?.attributes ?? {};
+    const auto = states[AUTOMATION]?.state === "on";
+    const [v, h] = this.aim();
+    // The AC's controls are disabled while it is off.
+    const off = on ? "" : "disabled";
+    const swing = (axis, value, label) =>
+      `<button class="chip icon ${value === 0 ? "sel" : ""}" data-action="swing" data-axis="${axis}" aria-pressed="${value === 0}" aria-label="Swing ${label}" title="Swing ${label}" ${off}>${swingIcon(axis)}</button>`;
+    // The slider runs through the AC's speeds; auto sits beside it, as it is not a speed.
+    const speeds = (attrs.fan_modes ?? FANS).filter((m) => !["off", "auto"].includes(m));
+    const fanAuto = attrs.fan_mode === "auto";
+    const speed = speeds.indexOf(attrs.fan_mode);
+    const fan = `<div class="fan ${fanAuto ? "auto" : ""}">
+          <div class="slider"><input type="range" min="0" max="${speeds.length - 1}" step="1" value="${Math.max(speed, 0)}" data-action="fan-speed" aria-label="Fan speed" ${off}>
+            <div class="ticks">${speeds.map((m) => `<span class="${m === attrs.fan_mode ? "sel" : ""}">${m}</span>`).join("")}</div></div>
+          <button class="chip ${fanAuto ? "sel" : ""}" data-action="fan" data-mode="auto" ${off}>Auto</button></div>`;
+    return `<div class="bar">
+      ${fan}
+      <div class="tools">
+        ${swing("V", v, "up and down")}${swing("H", h, "left and right")}
+        <span class="gap"></span>
+        <button class="automation ${auto ? "on" : ""}" data-action="auto" role="switch" aria-checked="${auto}" aria-label="Automation">${ICON.auto}<i></i></button>
+      </div>
+    </div>`;
+  }
+
+  render() {
+    // The SVG being dragged is replaced, so a drag in progress ends here, sending nothing.
+    this.drag = null;
+    const states = this._hass.states;
+    const ac = states[AC];
+    const status = states[STATUS];
+    const room = Number(states[ROOM_TEMP]?.state);
+    const on = this.acOn();
+    const pump = states[PUMP];
+    const ask = this.confirming;
+    const attrs = ac?.attributes ?? {};
+    this.shadowRoot.innerHTML = `<style>${CSS}</style>
+      <div class="page" style="--aspect:${this.view.aspect.toFixed(4)}">
+        <header>
+          <div>
+            <h1>${Number.isFinite(room) ? `${room.toFixed(1)}°` : "—"}<small>office</small></h1>
+            <p class="status">${escape(this.statusLine(status, ac))}</p>
+          </div>
+          <div class="head-right">
+            <div class="head-button">
+              <button class="power pump ${pump?.state === "on" ? "on" : ""}" data-action="pump" aria-label="Water pump" ${pump && pump.state !== "unavailable" ? "" : "disabled"}>${ICON.pump}</button>
+              <span class="setpoint">${pump?.state === "on" ? `Pump till ${clock(new Date(new Date(pump.last_changed).getTime() + PUMP_MINUTES * 60000))}` : "Pump"}</span>
+            </div>
+            <div class="head-button">
+              <button class="power ${on ? "on" : ""}" data-action="all-power" aria-label="AC and office lights power">${ICON.power}</button>
+              <span class="setpoint">${on && attrs.temperature != null ? `${attrs.temperature}° set` : "off"}</span>
+            </div>
+          </div>
+        </header>
+        <section class="plan-wrap"><div class="frame">${this.plan(states)}${this.bar(states)}</div>
+          <p class="hint">${states[AUTOMATION]?.state === "on" ? "Tap a spot to cool it, drag the air to aim it — your aim holds for an hour."
+            : "Tap a spot to cool it, drag the air to aim it, tap the AC to switch it."}</p></section>
+        <section class="lights">${LIGHTS.map((l) => this.lightHtml(l, states[l.entity])).join("")}</section>
+      </div>
+      ${ask ? `<div class="scrim" data-action="confirm-no"><div class="dialog" data-action="dialog" role="alertdialog" aria-modal="true" aria-label="${escape(ask.title)}">
+        <h2>${escape(ask.title)}</h2><p>${escape(ask.text)}</p>
+        <div class="actions"><button data-action="confirm-no">Cancel</button><button class="yes" data-action="confirm-yes">${escape(ask.yes)}</button></div>
+      </div></div>` : ""}`;
+    this.drawRoom();
+  }
+
+  lightHtml(l, st) {
+    const on = st?.state === "on";
+    const pct = on ? Math.round(((st.attributes.brightness ?? 255) / 255) * 100) : 0;
+    const glow = on ? `rgb(${lightColor(st).join(",")})` : "";
+    return `<div class="light ${on ? "on" : ""} ${st && st.state !== "unavailable" ? "" : "gone"}" style="${glow ? `--glow:${glow}` : ""}">
+      <button data-action="light" data-entity="${l.entity}" aria-label="Toggle ${l.name}">
+        <i>${ICON.bulb}</i><b>${l.name}</b><small>${on ? `${pct}%` : st?.state === "unavailable" ? "Unavailable" : "Off"}</small></button>
+      <input type="range" min="1" max="100" value="${pct || 1}" data-action="brightness" data-entity="${l.entity}" aria-label="${l.name} brightness" ${on ? "" : "disabled"}>
+    </div>`;
+  }
+}
+
+const CSS = `
+  :host {
+    --bg: #0d0f11; --glass: rgba(24,27,31,.78); --line: rgba(255,255,255,.08); --ink: #e9ebee; --muted: #7d8590;
+    --warm: #ffb54d; --cool: #7cc7ff;
+    display: block; background: radial-gradient(120% 70% at 50% 20%, #181b1f 0%, var(--bg) 70%); color: var(--ink);
+    font: 14px/1.4 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased;
+    min-height: calc(100dvh - var(--header-height, 56px));
+  }
+  * { box-sizing: border-box; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+  button:disabled { opacity: .35; cursor: default; }
+  .page { max-width: 1180px; margin: 0 auto; padding: 20px 16px 32px; display: grid; gap: 14px;
+    grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "plan" "lights"; }
+  header { grid-area: head; display: flex; justify-content: space-between; align-items: flex-start; }
+  h1 { margin: 0; font-size: 44px; font-weight: 300; letter-spacing: -.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+  h1 small { font-size: 13px; color: var(--muted); letter-spacing: 0; margin-left: 8px; font-weight: 400; }
+  .status { margin: 10px 0 0; color: var(--cool); font-size: 14px; }
+  .head-right { display: flex; gap: 14px; }
+  .head-button { display: grid; justify-items: center; gap: 6px; }
+  .power.pump.on { background: #5fb0ff; border-color: #5fb0ff; }
+  .scrim { position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,.55); display: grid; place-items: center; padding: 16px; }
+  .dialog { width: min(360px, 100%); background: #181b1f; border: 1px solid var(--line); border-radius: 16px; padding: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  .dialog h2 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
+  .dialog p { margin: 0 0 18px; color: var(--muted); }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .actions button { padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line); color: var(--ink); }
+  .actions .yes { background: var(--cool); border-color: var(--cool); color: #0d0f11; }
+  .power { width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--line); background: var(--glass); display: grid; place-items: center; color: var(--muted); }
+  .power svg { width: 24px; }
+  .power.on { color: #0d0f11; background: var(--cool); border-color: var(--cool); box-shadow: 0 0 24px rgba(124,199,255,.35); }
+  .setpoint { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .plan-wrap { grid-area: plan; }
+  .frame { background: var(--glass); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+  .plan-box { position: relative; aspect-ratio: var(--aspect); overflow: hidden; }
+  .room3d canvas { width: 100%; height: 100%; display: block; }
+  .plan { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .room { fill: rgba(255,255,255,.015); stroke: #39404a; stroke-width: .6; }
+  .solid .room { display: none; }
+  .spot polygon { fill: rgba(124,199,255,0); stroke: rgba(255,255,255,.07); stroke-width: .3; stroke-dasharray: 1.2 1; stroke-linejoin: round; transition: fill .3s, stroke .3s; }
+  /* With the room drawn, the furniture itself lights up; the outlines are only for the flat plan. */
+  .solid .spot polygon { stroke: none; }
+  .ceiling { cursor: pointer; }
+  .ceiling .hit { fill: transparent; }
+  .ceiling .badge { fill: rgba(13,15,17,.72); stroke: rgba(255,255,255,.18); stroke-width: .25; transition: fill .3s; }
+  .ceiling path { fill: var(--muted); pointer-events: none; }
+  .ceiling.on .badge { fill: var(--glow); stroke: none; filter: drop-shadow(0 0 1.5px var(--glow)); }
+  .ceiling.on path { fill: #111; }
+  .ceiling text { fill: var(--muted); font-size: 2.2px; pointer-events: none;
+    paint-order: stroke; stroke: rgba(13,15,17,.85); stroke-width: .8px; stroke-linejoin: round; }
+  .ceiling.on text { fill: var(--glow); }
+  .spot text, .ac text { fill: var(--muted); font-size: 2.6px; font-weight: 500; letter-spacing: .02em; pointer-events: none;
+    paint-order: stroke; stroke: rgba(13,15,17,.85); stroke-width: .8px; stroke-linejoin: round; }
+  .ac text { font-size: 2.2px; }
+  .spot text { text-anchor: middle; }
+  .spot { cursor: pointer; }
+  .plan-box:not(.solid) .spot.on polygon { fill: rgba(124,199,255,.10); stroke: var(--cool); stroke-dasharray: none; stroke-width: .4; }
+  .spot.on text { fill: var(--cool); }
+  .ac polygon { fill: transparent; cursor: pointer; }
+  .ac.on text { fill: var(--cool); }
+  .air { pointer-events: none; }
+  .air path { fill: none; stroke: var(--cool); stroke-width: calc(var(--w) * 1px); stroke-linecap: round; stroke-dasharray: 2 5; opacity: .85; animation: flow 1.1s linear infinite; }
+  .air path.b { opacity: .45; transform: translate(-1.5px, 1px); animation-delay: -.4s; }
+  .air path.c { opacity: .3; transform: translate(1.5px, -1px); animation-delay: -.8s; }
+  .air.slow path { animation-duration: 2.6s; }
+  .handle { cursor: grab; touch-action: none; }
+  .dragging .handle { cursor: grabbing; }
+  .handle .hit { fill: transparent; }
+  .handle .knob { fill: var(--ink); stroke: var(--cool); stroke-width: .6; filter: drop-shadow(0 0 1.2px rgba(124,199,255,.9)); }
+  .grid circle { fill: var(--ink); opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .dragging .grid circle { opacity: .35; }
+  /* The bar's buttons are all 40px tall, and every control is centred on the slider's track. */
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; border-top: 1px solid var(--line); }
+  .bar .fan { flex: 1 1 260px; }
+  .tools { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; }
+  .tools .gap { flex: 1; }
+  .chip.icon { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; }
+  .chip.icon svg { width: 22px; }
+  .chip.icon .louver { width: 24px; height: 24px; }
+  .automation { height: 40px; padding: 0 6px 0 10px; border-radius: 999px; border: 1px solid var(--line); display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  .automation svg { width: 20px; }
+  .automation i { width: 36px; height: 22px; border-radius: 999px; background: #2a2f36; position: relative; transition: background .2s; }
+  .automation i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #9aa3ad; transition: transform .2s, background .2s; }
+  .automation.on { color: var(--cool); border-color: rgba(124,199,255,.4); }
+  .automation.on i { background: rgba(124,199,255,.35); } .automation.on i::after { transform: translateX(14px); background: var(--cool); }
+  .air ellipse { fill: rgba(124,199,255,.18); stroke: var(--cool); stroke-width: .3; animation: land 2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+  @keyframes flow { to { stroke-dashoffset: -14; } }
+  @keyframes land { from { transform: scale(.6); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .air path, .air ellipse { animation: none; } }
+  .hint { color: var(--muted); font-size: 12px; margin: 8px 2px 0; }
+  .louver { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .louver rect { fill: currentColor; stroke: none; opacity: .5; }
+  .fan { display: flex; align-items: center; gap: 12px; }
+  /* As much room above the track as the speeds take below it, so the track is the slider's middle. */
+  .slider { flex: 1; min-width: 0; --ticks: 17px; padding-top: var(--ticks); }
+  .slider input { display: block; width: 100%; margin: 4px 0; accent-color: var(--cool); }
+  .fan.auto .slider input { accent-color: var(--muted); opacity: .5; }
+  .ticks { display: flex; justify-content: space-between; height: var(--ticks); color: var(--muted); font-size: 12px; text-transform: capitalize; }
+  .ticks span.sel { color: var(--cool); }
+  .chip { height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+  .chip.sel { color: #0d0f11; background: var(--cool); border-color: var(--cool); }
+  .lights { grid-area: lights; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .light { background: var(--glass); border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: grid; gap: 10px; transition: box-shadow .3s, border-color .3s; }
+  .light button { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; text-align: left; align-items: center; }
+  .light i { grid-row: span 2; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: #23272d; color: var(--muted); }
+  .light i svg { width: 22px; }
+  .light small { color: var(--muted); }
+  .light.on { border-color: color-mix(in srgb, var(--glow) 45%, transparent); box-shadow: 0 0 32px -8px var(--glow); }
+  .light.on i { background: var(--glow); color: #111; }
+  .light.gone { opacity: .45; }
+  .light input { width: 100%; accent-color: var(--warm); }
+  @media (min-width: 900px) {
+    .page { max-width: 1040px; padding: 32px 32px 40px; gap: 18px; align-items: start;
+      grid-template-columns: min(calc((100dvh - 330px) * var(--aspect)), 60%) minmax(260px, 1fr); grid-template-areas: "head head" "plan lights"; }
+    .lights { grid-template-columns: 1fr; }
+    h1 { font-size: 56px; }
+  }`;
+
+customElements.define("frequent-card", FrequentCard);
