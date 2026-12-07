@@ -157,14 +157,23 @@ in
 
         Pi's default `codemode` exposure keeps a server's tools out of the
         model's tool list, so models that only check that list report the
-        server as unavailable. Jira is exposed `direct` because that is also
-        what the Atlassian server instructions assume, and Slack is exposed
-        `direct` because writing to Slack or Jira is a routine step of the
-        shared skills, not something worth a `searchTools` detour.
+        server as unavailable. The servers below are exposed `direct` because
+        they are routine steps of shared skills and day-to-day work, not
+        something worth a `searchTools` detour; Jira also matches what the
+        Atlassian server instructions assume.
       */
       (lib.mkIf ai.pi.enable {
         home.file.".pi/agent/mcp.json".source = mkMcpJson "pi-mcp.json" (
-          lib.optionalAttrs cfg.jira.enable {
+          lib.optionalAttrs cfg.playwright.enable {
+            playwright.exposure = "direct";
+          }
+          // lib.optionalAttrs cfg.context7.enable {
+            context7.exposure = "direct";
+          }
+          // lib.optionalAttrs cfg.chakra-ui.enable {
+            chakra-ui.exposure = "direct";
+          }
+          // lib.optionalAttrs cfg.jira.enable {
             jira.exposure = "direct";
           }
           // lib.optionalAttrs cfg.slack.enable {
