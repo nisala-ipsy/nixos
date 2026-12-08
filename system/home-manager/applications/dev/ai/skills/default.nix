@@ -27,15 +27,18 @@ in
 {
   # Shared Agent Skills tree. Gated on ai.enable so any agent that reads
   # ~/.agents/skills (Pi, Cursor CLI, OpenCode) gets the same skills. Claude
-  # Code only reads ~/.claude/skills, so it gets links there too when that
-  # agent is enabled. On activation, home-manager moves a hand-installed skill
-  # of the same name aside to <name>.hm-backup (backupFileExtension) in the
-  # same directory, where agents still load it; delete it once reviewed.
-  # Claude Code cloud sessions get the same skills from ../cloud/setup.sh.
+  # Code only reads ~/.claude/skills, so when that agent is enabled the whole
+  # directory is an out-of-store link to ~/.agents/skills: skills added there
+  # by hand show up in Claude Code without a rebuild. claude.ai's synced/ and
+  # .trash/ land in ~/.agents/skills as a result. On activation, home-manager
+  # moves a hand-installed skill of the same name aside to <name>.hm-backup
+  # (backupFileExtension) in the same directory, where agents still load it;
+  # delete it once reviewed. Claude Code cloud sessions get the same skills
+  # from ../cloud/setup.sh.
   #
   # frontend-design comes from Anthropic's official plugin, which Claude Code
-  # already loads (enabledPlugins in ../claude.nix), so it goes to
-  # ~/.agents/skills only; a copy in ~/.claude/skills would load it twice.
+  # disables while this tree is mounted (enabledPlugins in ../claude.nix), so
+  # it loads once.
   config = lib.mkIf ai.enable (
     lib.mkMerge [
       {
@@ -44,7 +47,10 @@ in
             "${inputs.claude-plugins-official}/plugins/frontend-design/skills/frontend-design";
         };
       }
-      (lib.mkIf ai.claude.enable { home.file = mountSkills ".claude/skills"; })
+      (lib.mkIf ai.claude.enable {
+        home.file.".claude/skills".source =
+          config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.agents/skills";
+      })
     ]
   );
 }
