@@ -145,7 +145,8 @@ let
       "jdtls-lsp@claude-plugins-official" = true;
       "php-lsp@claude-plugins-official" = true;
       "kotlin-lsp@claude-plugins-official" = true;
-      "frontend-design@claude-plugins-official" = true;
+      # ./skills already gives Claude Code this skill through ~/.agents/skills.
+      "frontend-design@claude-plugins-official" = !ai.enable;
       /**
         Only where ./mcp.nix does not already run the server: a second copy
         doubles every tool, and the plugin's playwright lacks the wrapper

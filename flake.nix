@@ -232,7 +232,8 @@
     # pinned against its own lock.
     qmd.url = "github:tobi/qmd";
     # Anthropic's official Claude Code plugins. Claude Code installs them
-    # itself; the other agents only get the frontend-design skill from here.
+    # itself, except frontend-design: every agent, Claude Code included, gets
+    # that skill from here through ~/.agents/skills.
     # See system/home-manager/applications/dev/ai/skills/default.nix.
     claude-plugins-official = {
       url = "github:anthropics/claude-plugins-official";
