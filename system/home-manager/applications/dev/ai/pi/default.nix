@@ -30,8 +30,6 @@ let
       Packages declared here load from ~/.pi/agent/npm (`pi install` npm dir)
       on every launch; `pi update --extensions` refreshes them.
 
-      - @juicesharp/rpiv-ask-user-question (npm; github.com/juicesharp/rpiv-mono):
-        ask_user_question tool -- structured questionnaire with typed options.
       - pi-memory (npm; github.com/jayzeng/pi-memory):
         memory with qmd-powered semantic search across daily logs, long-term
         memory, and scratchpad.
@@ -50,7 +48,6 @@ let
       on hosts that opt in. Entries are additive: nothing is replaced or removed.
     */
     packages = [
-      "npm:@juicesharp/rpiv-ask-user-question"
       "npm:pi-subagents"
       "npm:pi-memory"
     ]

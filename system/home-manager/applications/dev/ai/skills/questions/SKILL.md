@@ -82,7 +82,7 @@ No → implementation. Yours to decide; never ask.
 
 Prefer the native structured question tool when the agent has one. It keeps the answer short, renders the options, and makes "none of these" first-class.
 
-- **Pi** — `ask_user_question`.
+- **Pi** — no structured tool; ask in plain text.
 - **Claude Code** — `AskUserQuestion`.
 - **Anything else** — its structured question tool if it has one; otherwise ask in plain text.
 
