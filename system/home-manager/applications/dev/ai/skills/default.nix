@@ -15,14 +15,12 @@ let
     )
   );
 
-  mountSkills =
-    prefix:
-    lib.listToAttrs (
-      map (name: {
-        name = "${prefix}/${name}";
-        value.source = ./. + "/${name}";
-      }) skillNames
-    );
+  skillFiles = lib.listToAttrs (
+    map (name: {
+      name = ".agents/skills/${name}";
+      value.source = ./. + "/${name}";
+    }) skillNames
+  );
 in
 {
   # Shared Agent Skills tree. Gated on ai.enable so any agent that reads
@@ -42,7 +40,7 @@ in
   config = lib.mkIf ai.enable (
     lib.mkMerge [
       {
-        home.file = mountSkills ".agents/skills" // {
+        home.file = skillFiles // {
           ".agents/skills/frontend-design".source =
             "${inputs.claude-plugins-official}/plugins/frontend-design/skills/frontend-design";
         };
