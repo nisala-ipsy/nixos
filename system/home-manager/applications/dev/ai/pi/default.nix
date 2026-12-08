@@ -157,6 +157,7 @@ in
       ".pi/agent/keybindings.json".text = piKeybindings;
       ".pi/agent/extensions/welcome".source = welcome.piExtension;
       ".pi/agent/extensions/persistent-model.ts".source = ./persistent-model.ts;
+      ".pi/agent/extensions/fact-check.ts".source = ./fact-check.ts;
 
       # User-level subagent definitions (~/.pi/agent/agents/*.md). pi-subagents
       # discovers these fresh on every invocation; they have higher priority
