@@ -54,6 +54,10 @@ there is nothing to wait for.
     ]
   }
 
+A question may also carry a "document": Markdown the user must read to answer
+it, such as a requirement or a plan to approve. The page shows it in full,
+between the explanation and the options.
+
 Option letters (A, B, C) follow the order of `options`. IDs (Q4, D8) are given
 by the script. Preview kinds and their keys (`caption` is optional for all):
 
@@ -296,8 +300,10 @@ def check_draft(draft, base):
     for i, q in enumerate(questions, 1):
         where = f"questions[{i}]"
         required = {"title", "eli5", "details", "options", "recommend", "why"}
-        if not check_keys(problems, where, q, required):
+        if not check_keys(problems, where, q, required, {"document"}):
             continue
+        if "document" in q and (not isinstance(q["document"], str) or not q["document"].strip()):
+            problems.append(f'{where}.document: must be non-empty Markdown.')
         check_short(problems, f"{where}.title", q["title"], TITLE_CHARS)
         if isinstance(q["title"], str) and not q["title"].rstrip().endswith("?"):
             problems.append(f"{where}.title: ask it as a question, ending with ?.")
@@ -384,6 +390,8 @@ def short_markdown(rnd, url):
     lines += decisions_markdown(rnd)
     for q in rnd["questions"]:
         lines.append(f"**{q['id']}. {q['title']}** {q['eli5']}")
+        if q.get("document"):
+            lines.append("_The document to read is on the page._")
         for o in q["options"]:
             mark = " *(recommended)*" if o["letter"] == q["recommend"] else ""
             lines.append(f"- **{o['letter']}.** {o['label']}{mark}")
@@ -449,6 +457,8 @@ def full_markdown(rnd):
     for q in rnd["questions"]:
         lines += [f"### {q['id']}. {q['title']}", "", f"**In short:** {q['eli5']}", ""]
         lines += [f"**More detail:** {q['details']}", ""]
+        if q.get("document"):
+            lines += ["---", "", q["document"].strip(), "", "---", ""]
         for o in q["options"]:
             mark = " (recommended)" if o["letter"] == q["recommend"] else ""
             lines += [f"**{o['letter']}. {o['label']}{mark}**", o["description"], ""]
@@ -551,6 +561,13 @@ textarea { min-height: 4.5em; resize: vertical; }
 details.more { max-width: 72ch; }
 details.more summary { cursor: pointer; color: var(--muted); font-size: .95rem; }
 details.more p { margin: 8px 0 0; }
+.doc { margin-top: 18px; padding: 6px 22px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--sunk); max-width: 80ch; }
+.doc h3, .doc h4, .doc h5, .doc h6 { font-family: "Iowan Old Style", Palatino, Georgia, serif; margin: 18px 0 6px; }
+.doc h3 { font-size: 1.4rem; }
+.doc h4 { font-size: 1.15rem; }
+.doc p, .doc ul { margin: 6px 0; }
+.doc ul { padding-left: 1.3em; }
+.doc li { margin: 3px 0; }
 
 .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 18px; }
 .opt {
@@ -751,6 +768,57 @@ def paragraphs(text):
     return "".join(f"<p>{prose(p)}</p>" for p in re.split(r"\n\s*\n", text.strip()))
 
 
+def inline_md(text):
+    """Escape text and render `code` and **bold**."""
+    return re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", prose(text))
+
+
+def document_html(text):
+    """Render the small Markdown a document uses: headings, lists, paragraphs and fenced code."""
+    out, para, items, code = [], [], [], None
+
+    def flush():
+        if para:
+            out.append(f"<p>{inline_md(' '.join(para))}</p>")
+            para.clear()
+        if items:
+            out.append("<ul>" + "".join(f"<li>{inline_md(i)}</li>" for i in items) + "</ul>")
+            items.clear()
+
+    for line in text.strip().splitlines():
+        if code is not None:
+            if line.strip().startswith("```"):
+                out.append(f'<pre class="box">{esc(chr(10).join(code))}</pre>')
+                code = None
+            else:
+                code.append(line)
+            continue
+        stripped = line.strip()
+        heading = re.match(r"(#{1,6})\s+(.*)", stripped)
+        bullet = re.match(r"[-*]\s+(.*)", stripped)
+        if stripped.startswith("```"):
+            flush()
+            code = []
+        elif heading:
+            flush()
+            level = min(len(heading.group(1)) + 2, 6)
+            out.append(f"<h{level}>{inline_md(heading.group(2))}</h{level}>")
+        elif bullet:
+            if para:
+                flush()
+            items.append(bullet.group(1))
+        elif not stripped:
+            flush()
+        elif items:
+            items[-1] += " " + stripped
+        else:
+            para.append(stripped)
+    if code is not None:
+        out.append(f'<pre class="box">{esc(chr(10).join(code))}</pre>')
+    flush()
+    return f'<div class="doc">{"".join(out)}</div>'
+
+
 def preview_html(p, session):
     kind = p["kind"]
     caption = p.get("caption") or (f"Change to {p['file']}" if kind == "diff" else CAPTIONS[kind])
@@ -845,6 +913,7 @@ def question_html(q, session, answer, editable):
         f'<div class="q-head"><span class="id">{q["id"]}</span><h2>{prose(q["title"])}</h2></div>'
         f'<p class="short">{prose(q["eli5"])}</p>'
         f'<details class="more" open><summary>More detail</summary>{paragraphs(q["details"])}</details>'
+        f'{document_html(q["document"]) if q.get("document") else ""}'
         f'<div class="opts" role="radiogroup" aria-label="{q["id"]} options">{"".join(opts)}</div>'
         f'<p class="why"><strong>Why {q["recommend"]}:</strong> {prose(q["why"])}</p>'
     )

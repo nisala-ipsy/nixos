@@ -101,7 +101,7 @@ A round is every question you can ask now, shown together, plus the decisions yo
 - **Ask the frontier.** The frontier is every open question whose answer does not depend on another open question. Ask it all in one round. A question that depends on an answer you have not heard yet waits for a later round.
 - **At most 5 questions.** More than that and the user skims. The rest wait for the next round, most important first.
 - **IDs never repeat.** Questions are Q1, Q2… and decisions D1, D2…, counting on across the whole session, so "Q4" means one thing for good. `round.py` gives them in draft order, continuing from the last round, so you know them before you run it and can use them in the round's own text.
-- **A yes-or-no check is not a round.** Confirming something you just printed — a summary, a plan — is one plain sentence in your reply, not a round.
+- **Approving a document is a round too.** When the user must approve something you wrote — a requirement, a plan, a restatement — ask it as one question with the text in `document` (see Approving a document).
 
 ## The shape of one question
 
@@ -115,8 +115,17 @@ Each question in the draft has these parts. The page shows them in this order.
 | `options`   | Option cards | 2 or 3, best first. Each has a `label`, a `description` (what it means in practice, why you would pick it, what it costs), and `previews`. |
 | `recommend` | Recommended  | The letter of the option you would pick.                                                                                        |
 | `why`       | Why A        | One or two sentences on why that option.                                                                                        |
+| `document`  | The document | Optional. Markdown the user must read to answer, such as a requirement to approve. Shown in full, between More detail and the options. |
 
 Think of every reasonable answer, then keep only the top 3. Never offer an option you already know is absurd; if one option is absurd, the question scores 3 and becomes a decision. Each option answers the question as asked; it never smuggles in a second decision. The page always lets the user answer in their own words, so never add a "none of these" option.
+
+## Approving a document
+
+Never print a summary in the terminal and ask "is this right?". Put the whole text in the question's `document`, so the user reads it on the page and answers like any other question.
+
+- **Two options.** A is "Yes, use it as written". B is "No, change it", and its description tells the user to write what to change in their own words or in the note. Recommend A.
+- **The title says what is approved**: "Is this requirement right?".
+- **Only A with nothing else written is an approval.** An own-words answer, a note, or a question back means the user wants changes or has questions. Apply the changes, answer the questions, and ask anything you still need in the next round. When the text changed, show the new version in a new approval question in that round. Repeat until the user approves.
 
 ## Plain English
 
@@ -190,7 +199,7 @@ Never open a new round while one is unanswered; `open` closes the unanswered rou
 - Never ask a question that scores 3 or more on the dumbness score. Decide it and show the decision.
 - Never decide in place of a question without showing the decision.
 - Never ask for a fact you can look up.
-- Never ask anything outside a round, except a yes-or-no check of something you just printed. A question in plain text next to the round is one the page cannot answer.
+- Never ask anything outside a round, not even a yes-or-no check of a summary. A question in plain text next to the round is one the page cannot answer.
 - Never ask a question whose answer does not change the work.
 - Never bundle several decisions into one question.
 - Never put two questions in one round when one answer depends on the other.
