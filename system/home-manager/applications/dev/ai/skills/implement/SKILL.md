@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Build the requirement documented by /requirement. Starts by analyzing the code — asking for access first when the code is out of reach — and proves unverified claims with throwaway spikes. Before writing any code, asks the user only about approach forks, significant stretches, and requirement gaps, one question at a time. Then implements, runs /code-review in a subagent, tracks findings in the goal's code-review directory, fixes them in the same session, and runs /simplify in a subagent. Only use when the user explicitly runs the /implement command; never trigger on your own.
+description: Build the requirement documented by /requirement. Starts by analyzing the code — asking for access first when the code is out of reach — and proves unverified claims with throwaway spikes. Before writing any code, asks the user only about approach forks, significant stretches, and requirement gaps, in rounds. Then implements, runs /code-review in a subagent, tracks findings in the goal's code-review directory, fixes them in the same session, and runs /simplify in a subagent. Only use when the user explicitly runs the /implement command; never trigger on your own.
 disable-model-invocation: true
 ---
 
@@ -12,7 +12,7 @@ Four rules hold the whole skill up. Everything below is detail.
 
 1. **The requirement is the contract.** It is the definition of done. Never expand scope beyond it, however tempting the nearby work.
 2. **Decide before you build.** Analyze the code and settle every decision that needs the user before writing a line of it. Code written before a fork is settled may be thrown away.
-3. **Code first, questions last.** Ask only the three allowed question types, and only when the code, the docs, a spike, and your tools cannot settle it. Every question passes the `questions` skill, one per turn.
+3. **Code first, questions last.** Ask only the three allowed question types, and only when the code, the docs, a spike, and your tools cannot settle it. Every question passes the `questions` skill.
 4. **Everything is written down.** Decisions go in the goal's decisions file, review findings and their fixes in its `code-review/` directory. Both are updated, never rewritten.
 
 ## Running the session
@@ -213,7 +213,7 @@ After finishing, the workflow's next step is `/verify <goal>`, which tests the c
 - Never start without the requirement.
 - Never ask a question before analyzing the code.
 - Never ask a question outside the three allowed types, except the ones that keep the session moving: code access, spike permission, which goal, which approaches to keep.
-- Never break a `questions` skill rule — the dumbness score, one question per turn, the option cap, the ask-question tool.
+- Never break a `questions` skill rule — the dumbness score, decisions, rounds, the option cap, previews.
 - Never write code while a question that belongs to the user is open, or guess its answer.
 - Never ask again what the decisions file already records.
 - Never build more than 3 approaches.
