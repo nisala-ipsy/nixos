@@ -60,7 +60,8 @@ by the script. Preview kinds and their keys (`caption` is optional for all):
   ui     html, alt                 an HTML fragment in a white frame with no padding; no scripts run
   image  path, alt                 png, jpg, gif, webp or svg; relative to the draft
   http   method, path              + headers, body, status, response_headers, response
-  cli    command                   + output; command is a string or a list
+  cli    command                   + output; command is one command line, or a list of
+                                   whole command lines shown one per line (not argv)
   code   code                      + lang; a function call, a config file, a data shape
   diff   file, diff                unified diff lines starting with +, - or a space
   text   text                      a message the user reads: an error, an email, a log line
@@ -261,6 +262,11 @@ def check_preview(problems, where, preview, base):
             and all(isinstance(c, str) and c.strip() for c in command)
         ):
             problems.append(f'{where}: "command" must be a string or a list of strings.')
+        elif isinstance(command, list) and len(command) > 1 and not any(" " in c.strip() for c in command):
+            problems.append(
+                f'{where}: "command" looks like one command split into words; '
+                f'pass it as one string, like "{" ".join(command)}". A list is for several whole command lines.'
+            )
     if kind == "http":
         if "status" in preview and not (isinstance(preview["status"], int) and 100 <= preview["status"] <= 599):
             problems.append(f'{where}: "status" must be an HTTP status number, like 201.')

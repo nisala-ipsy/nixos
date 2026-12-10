@@ -150,7 +150,7 @@ A preview shows what the user gets with each option, so they compare results, no
 | `ui`    | A screen or a component, drawn as real HTML in a white frame with no padding | `html` (inline styles, its own padding and background; no scripts), `alt` |
 | `image` | A screenshot or diagram that already exists as a file            | `path` (png, jpg, gif, webp, svg), `alt`                 |
 | `http`  | A REST call and its response                                     | `method`, `path`, and `headers`, `body`, `status`, `response_headers`, `response` |
-| `cli`   | A command and what it prints                                     | `command` (a string or a list), `output`                 |
+| `cli`   | A command and what it prints                                     | `command` (one command line, or a list of whole command lines — not argv words), `output` |
 | `code`  | A function call and what it returns, a config file, a data shape | `code`, `lang`                                           |
 | `diff`  | A change to an existing file                                     | `file`, `diff` (lines starting with `+`, `-` or a space) |
 | `text`  | A message the user reads: an error, an email, a notification, a log line | `text`                                           |
