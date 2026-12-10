@@ -634,6 +634,15 @@ figure img { display: block; max-width: 100%; height: auto; border-radius: 9px; 
   font: inherit; font-weight: 700; border: 0; border-radius: 9px; padding: 10px 18px; cursor: pointer;
   background: var(--accent); color: var(--on-accent); white-space: nowrap;
 }
+.status { display: flex; gap: 14px; align-items: center; margin: 14px 0 20px; padding: 14px 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); }
+.status p { margin: 2px 0 0; color: var(--muted); }
+.status.sent { border-color: var(--good); background: color-mix(in srgb, var(--good) 12%, var(--panel)); }
+.check { display: inline-flex; align-items: center; justify-content: center; width: 1.6em; height: 1.6em; border-radius: 50%; background: var(--good); color: var(--panel); font-weight: 800; flex: none; }
+.status .check { font-size: 1.2rem; }
+.bar .lbl.done { opacity: 1; font-size: 1.1rem; font-weight: 700; display: flex; gap: 8px; align-items: center; }
+.bar .lbl.done + .reply { font-size: .9rem; font-weight: 400; opacity: .8; }
+#current.answered .opt:not(.picked) { opacity: .55; }
+.tag.mine { color: var(--good); background: color-mix(in srgb, var(--good) 15%, transparent); }
 .bar button:disabled { opacity: .6; cursor: progress; }
 [hidden] { display: none !important; }
 @media (max-width: 640px) {
@@ -913,6 +922,8 @@ def question_html(q, session, answer, editable):
             )
         else:
             picked = " picked" if given.get("choice") == o["letter"] else ""
+            if picked:
+                inner = inner.replace("</strong>", '</strong><span class="tag mine">Your answer</span>', 1)
             opts.append(f'<div class="opt{picked}">{inner}</div>')
     out = (
         f'<article class="q" data-id="{q["id"]}" data-rec="{q["recommend"]}">'
@@ -980,27 +991,30 @@ def render_page(session, token):
         )
     if earlier:
         earlier = f'<section class="earlier"><h2>Earlier rounds</h2>{earlier}</section>'
+    banner = ""
     if is_open:
         bar = '<div class="lbl" id="lbl">Your reply</div><div class="reply mono" id="reply"></div>'
         button = '<button type="button" id="submit">Submit answers</button>'
     else:
         done = {
-            "page": "Answers sent.",
-            "terminal": "Answered in the terminal.",
+            "page": "Your answers were sent.",
+            "terminal": "You answered in the terminal.",
             "closed": "This round was closed without an answer.",
             "none": "Decisions only. Change one in the terminal.",
         }[answer["source"]]
-        bar = (
-            f'<div class="lbl" id="lbl">{done}</div><div class="reply" id="reply">The next round will show here.</div>'
-        )
+        sent = answer["source"] in ("page", "terminal")
+        mark = '<span class="check" aria-hidden="true">✓</span>' if sent else ""
+        then = "The agent has them now. The next round opens here by itself." if sent else "The next round will show here."
+        banner = f'<div class="status{" sent" if sent else ""}" role="status">{mark}<div><strong>{done}</strong><p>{then}</p></div></div>'
+        bar = f'<div class="lbl done" id="lbl">{mark}{done}</div><div class="reply" id="reply">{then}</div>'
         button = '<button type="button" id="submit" hidden></button>'
     state = json.dumps({"round": n, "open": is_open, "token": token}).replace("<", "\\u003c")
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f'<link rel="icon" href="data:,"><title>Round {n}</title><style>{CSS}</style></head><body>'
-        f'<div class="wrap"><header><h1>Round {n}</h1></header>'
-        f'<main id="current">{round_body(rnd, answer, session, is_open)}</main>{earlier}</div>'
+        f'<div class="wrap"><header><h1>Round {n}</h1></header>{banner}'
+        f'<main id="current"{"" if is_open else " class=answered"}>{round_body(rnd, answer, session, is_open)}</main>{earlier}</div>'
         f'<div class="bar" role="region" aria-label="Your reply"><div class="wrap"><div>{bar}</div>{button}</div></div>'
         f'<script type="application/json" id="state">{state}</script><script>{JS}</script></body></html>'
     )
