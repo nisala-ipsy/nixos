@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Build the requirement documented by /requirement. Starts by analyzing the code — asking for access first when the code is out of reach — and proves unverified claims with throwaway spikes. Before writing any code, asks the user only about approach forks, significant stretches, and requirement gaps, in rounds. Then implements, runs /code-review in a subagent, tracks findings in the goal's code-review directory, fixes them in the same session, and runs /simplify in a subagent. Only use when the user explicitly runs the /implement command; never trigger on your own.
+description: Build the requirement documented by /requirement. Starts by analyzing the code — asking for access first when the code is out of reach — and proves unverified claims with throwaway spikes. Before writing any code, lists every implementation question, puts each through the questions skill's dumbness score, asks the survivors in rounds and has the user confirm every decision it made. Then implements, runs /code-review in a subagent, tracks findings in the goal's code-review directory, fixes them in the same session, and runs /simplify in a subagent. Only use when the user explicitly runs the /implement command; never trigger on your own.
 disable-model-invocation: true
 ---
 
@@ -12,7 +12,7 @@ Four rules hold the whole skill up. Everything below is detail.
 
 1. **The requirement is the contract.** It is the definition of done. Never expand scope beyond it, however tempting the nearby work.
 2. **Decide before you build.** Analyze the code and settle every decision that needs the user before writing a line of it. Code written before a fork is settled may be thrown away.
-3. **Code first, questions last.** Ask only the three allowed question types, and only when the code, the docs, a spike, and your tools cannot settle it. Every question passes the `questions` skill.
+3. **Code first, questions last.** Find every implementation question, settle what the code, the docs, a spike and your tools can settle, and put the rest through the `questions` skill. The user answers what survives its score and confirms every decision you made.
 4. **Everything is written down.** Decisions go in the goal's decisions file, review findings and their fixes in its `code-review/` directory. Both are updated, never rewritten.
 
 ## Running the session
@@ -47,15 +47,24 @@ The build hinges on a technical claim the code and docs cannot prove ("the libra
 
 1. **Read deeper first.** The library's source, its tests, its issue tracker.
 2. **Still unproven → spike it.** Make the smallest change that proves or disproves the claim — in a new throwaway project outside every repo, or on a `<goal>_spike_<claim>` branch (`<claim>` a short kebab-case name for the claim) in a separate git worktree of an existing project, so the user's checkout, its current branch, and its uncommitted changes stay untouched. A spike is evidence, not implementation: never pushed, never a PR, never merged. Keep it local — no shared or production systems, real secrets, or paid resources; if proving the claim needs one, ask permission first.
-3. **Build on facts.** Record the finding, and where the spike lives, in the decisions file. A disproven claim usually surfaces a new Type 1 or Type 2 question — ask it.
+3. **Build on facts.** Record the finding, and where the spike lives, in the decisions file. A disproven claim usually surfaces a new fork or stretch — add it to the tree.
 
 Spike only claims that decide whether an approach is viable; claims that matter only inside one approach wait until it is chosen.
 
 ### 3. Decide
 
-Ask breadth-first: the big forks and stretches in dependency order before any detail. After each answer, note briefly what is now decided and what is ruled out, and write it to the decisions file. Stop asking when every remaining decision passes the gate test below as yours.
+Interview the user about the implementation until you reach a shared understanding, the way `/grilling` does, but with the `questions` skill as the filter.
 
-#### Type 1 — Fork in the road
+1. **Map the design tree.** List every implementation question the build raises: every fork, stretch and gap below, and every choice that hangs off them. Each decision branches into the decisions that depend on it.
+2. **Score each question.** Put it through the `questions` skill's dumbness score. A question that reaches 0 goes to the user. Every other one becomes a decision you make, unless it is trivial (see the `questions` skill's Decisions).
+3. **Ask the frontier in rounds.** The frontier is every question and decision whose prerequisites are settled. Each round holds its questions and its decisions, and waits until the user answers the questions and confirms or changes the decisions. A round of decisions only still waits.
+4. **Recompute after each round.** The answers settle branches and open new ones. Write what is now decided and what is ruled out to the decisions file, then ask the next frontier.
+
+Stop when the tree is empty: every branch visited, every fact looked up, every decision confirmed by the user. Ask breadth-first: the big forks and stretches before any detail.
+
+The three kinds of question below need special care. They are not a limit: any implementation question may be asked if it survives the score.
+
+#### Fork in the road
 
 Two or more clearly viable approaches exist, and every one of them satisfies the requirement. Ask which one the user prefers. If the user keeps more than one, record each as an approach (see Multiple approaches) and move on.
 
@@ -67,9 +76,9 @@ Two or more clearly viable approaches exist, and every one of them satisfies the
 > 2. **In each project separately.** No cross-project dependency, but the rule now exists twice and will drift.
 > 3. **In a new validation service.** Cleanest separation and scales to future projects, but a new deployable to run and monitor — the most moving parts by far.
 
-#### Type 2 — Significant stretch
+#### Significant stretch
 
-The change costs something big or risky. **Always ask**, even when only one way exists — the real question is "is this stretch acceptable?" The triggers:
+The change costs something big or risky. **Always ask**, even when only one way exists and the score would make it a decision — the real question is "is this stretch acceptable?" The triggers:
 
 - The existing architecture cannot deliver the requirement: a breaking change, a new dependency, a new service or project, a schema migration, removing existing behavior.
 - The security or permission surface grows: new secrets, broader permissions, a new exposed endpoint, handling sensitive data for the first time.
@@ -82,17 +91,15 @@ The user may opt out. When they do, move the unachievable part of the requiremen
 > 1. **Yes, add it — recommended.** The requirement explicitly demands typo-tolerant search; no in-process trick delivers that.
 > 2. **No — cut search back to exact filtering on existing fields.** "Typo-tolerant search" moves to out of scope, with the reason: new dependency rejected.
 
-#### Type 3 — Requirement gap
+#### Requirement gap
 
 The requirement is silent on something that forks the build — a decision no code exploration can settle. Ask it, framed as the consequence the user feels, then write the answer into the requirement — under **Requirements** or **Constraints**, in the user's words.
 
 If the gap unravels the requirement itself rather than a corner of it, do not patch it one question at a time: name the gap, tell the user it needs another `/requirement` pass, and stop until it is resolved.
 
-#### Everything else is yours to decide
+#### Recording decisions
 
-> Could a strong engineer, given this requirement and this codebase, decide this without the user's taste or risk appetite?
-
-Yes → decide it yourself, without asking. No → it must fit one of the three types to be asked. If it fits none, decide it yourself. Record the decisions a reviewer would otherwise question.
+Every decision the user confirmed or changed goes in the decisions file, marked `Decided by: user` when they changed it and `agent, confirmed` otherwise.
 
 #### The decisions file
 
@@ -103,7 +110,7 @@ The decisions file lives next to the requirement: `.ship/<goal>/decisions/decisi
 
 Implements: <path to the requirement>
 
-- **<decision>** — <why>. Decided by: user | agent. Rejected: <alternatives> (<why rejected>).
+- **<decision>** — <why>. Decided by: user | agent, confirmed. Rejected: <alternatives> (<why rejected>).
 
 ## Spikes
 
@@ -136,7 +143,7 @@ Work on a `<goal>` branch created from the project's base branch, or with approa
 
 Build the requirement the way the decisions file says, across every project it touches. When a change in one project depends on a change in another, build them in that order. Commit per logical change. Stage files by path.
 
-When the code surprises you mid-build with a decision that fits one of the three question types, stop that line of work and ask it, as Decide says. Commits already made stay; do not roll them back unless the user asks. Anything else you decide yourself and record.
+When the code surprises you mid-build with a new implementation question, stop that line of work and put it through Decide: ask it or show it as a decision, and wait for the round's answer. Commits already made stay; do not roll them back unless the user asks. Trivial details are yours and need no round.
 
 ### 6. Validate
 
@@ -212,7 +219,8 @@ After finishing, the workflow's next step is `/verify <goal>`, which tests the c
 - Never run unless the user explicitly invoked this skill or `/ship`.
 - Never start without the requirement.
 - Never ask a question before analyzing the code.
-- Never ask a question outside the three allowed types, except the ones that keep the session moving: code access, spike permission, which goal, which approaches to keep.
+- Never skip an implementation question because it is about how to build it. Score it; ask it or show it as a decision.
+- Never write code on a decision the user has not confirmed.
 - Never break a `questions` skill rule — the dumbness score, decisions, rounds, the option cap, previews.
 - Never write code while a question that belongs to the user is open, or guess its answer.
 - Never ask again what the decisions file already records.

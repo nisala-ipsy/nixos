@@ -1,6 +1,6 @@
 ---
 name: questions
-description: Decide which questions are worth the user's attention, show every other one as a decision the agent made, and ask the rest in rounds on a local web page that previews each answer. Use whenever you are about to ask the user anything — in any skill or session — or when a skill tells you to ask. Runs each candidate through the dumbness score, turns blocked questions into visible decisions the user can correct, words each question as a plain-English short version plus a full explanation, previews what each option would look like (a screen, a REST call, a function call, a command, a config change, a message), and shows the round with scripts/round.py.
+description: Decide which questions are worth the user's attention, show every other one as a decision the agent made for the user to confirm, and ask the rest in rounds on a local web page that previews each answer. Use whenever you are about to ask the user anything — in any skill or session — or when a skill tells you to ask. Runs each candidate through the dumbness score, turns blocked questions into visible decisions the user can correct, words each question as a plain-English short version plus a full explanation, previews what each option would look like (a screen, a REST call, a function call, a command, a config change, a message), and shows the round with scripts/round.py.
 ---
 
 # Questions
@@ -10,7 +10,7 @@ The user's attention is the scarcest resource in the session, and every question
 Five rules hold the whole skill up. Everything below is detail.
 
 1. **Ask only what is the user's to decide.** Facts you can fetch, defaults any competent engineer would pick, and choices that do not change the work are yours — decide them and move on.
-2. **Score before you ask, and show what you decided.** A question that fails the dumbness score does not reach the user as a question. You decide it, and the decision is shown to the user, so they can correct it.
+2. **Score before you ask, and confirm what you decided.** A question that fails the dumbness score does not reach the user as a question. You decide it, and the decision is shown to the user, who confirms or corrects it before you act on it.
 3. **Ask in rounds.** A round holds every question you can ask now, up to 5. Each question holds one decision.
 4. **Preview every answer.** Each option shows what it would look like — a screen, an API call, a function call, a command — whenever it leads to something the user can see, call, run or read.
 5. **Write for a reader whose first language is not English.** A short, plain version first, then a full explanation in complete sentences.
@@ -66,14 +66,15 @@ Only a question that survives all five is the user's to answer.
 
 Nobody would tie a home-automation voice to an open editor. The second option is absurd, so the "choice" is not a choice: it scores +3 for an obvious default and never reaches the user. The agent picks the background service and shows it as a decision: "The voice runs as a background service, so it is always available."
 
-## Whose decision is it?
+## Which stage asks it?
 
-Each workflow has its own territory, but this skill's rules apply to every question asked in any of them. One test decides whether a question is in bounds:
+Every question is either about the requirement or about the implementation. One test sorts it:
 
 > If we threw away every line of code and rebuilt it with different tools, would this answer still matter?
 
-Yes → the user's world. It may be asked, if it survives the score.
-No → implementation. Yours to decide; never ask.
+Yes → a requirement question. No → an implementation question.
+
+The test only sorts; the dumbness score alone decides whether a question reaches the user. Both kinds may be asked. A workflow with separate stages asks each kind in its own stage: `/requirement` asks requirement questions, and `/implement` asks implementation questions. Outside such a workflow, ask both kinds as they come up.
 
 ## Decisions
 
@@ -83,7 +84,7 @@ Every question that does not reach the user becomes a decision. Before, these va
 - **A looked-up fact is a decision too.** Say what you found and where: "The API is served under `/api/v1` (from `routes.ts`)." You may have misread it.
 - **So is your reading of an unclear answer.** When the user's words could mean two things and you picked one, show the one you picked.
 - **A decision that depends on an open question waits.** If it only matters for one answer, leave it for a later round, or put it in that option's description.
-- **Do not wait for a confirmation.** Show the decisions and keep working. When a round has questions, its decisions go in the same round, above the questions. When there are no questions, still show the decisions with `round.py open`, using a draft whose `questions` list is empty: it numbers them and prints them for your reply, and there is nothing to wait for.
+- **Wait for a confirmation.** Decisions are part of the round, and the user confirms or changes them before you act on them. When a round has questions, its decisions go in the same round, above the questions. When there are no questions, still show the decisions as a round with `round.py open`, using a draft whose `questions` list is empty, and wait for it like any other round.
 - **Leave out the trivial.** Implementation details nobody would ever have asked about — a variable name, a loop — are not decisions. A decision is something you would otherwise have asked.
 
 ### Facts you cannot reach
@@ -189,7 +190,7 @@ Never open a new round while one is unanswered; `open` closes the unanswered rou
 - **An option** — act on it.
 - **Their own words** — use their words. If they change earlier answers, say so.
 - **A changed decision** — apply the change, and redo any work that was built on the old decision.
-- **"ok", or Submit with nothing changed** — every recommendation and decision stands.
+- **"ok", Submit or Confirm with nothing changed** — every recommendation and decision stands.
 - **A question back at you** — answer it. If it shows the question missed the mark, rework the question and ask it again in the next round.
 - **"You decide"** — take your recommendation and list it as a decision in the next round.
 - **Anything else they wrote** (`Also said`) — treat it as a message from the user.
@@ -198,6 +199,7 @@ Never open a new round while one is unanswered; `open` closes the unanswered rou
 
 - Never ask a question that scores 3 or more on the dumbness score. Decide it and show the decision.
 - Never decide in place of a question without showing the decision.
+- Never act on a decision before the user confirms its round.
 - Never ask for a fact you can look up.
 - Never ask anything outside a round, not even a yes-or-no check of a summary. A question in plain text next to the round is one the page cannot answer.
 - Never ask a question whose answer does not change the work.

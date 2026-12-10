@@ -10,7 +10,7 @@ This skill is requirement analysis. The user arrives with a fuzzy requirement �
 
 Three rules hold the whole skill up. Everything below is detail.
 
-1. **Ask about the requirement, never about implementation.** The user decides what it must do. How to build it is decided later, by you, outside this session.
+1. **Ask about the requirement, never about implementation.** The user decides what it must do. How to build it is asked later, in `/implement`.
 2. **Every question passes the `questions` skill.** It owns the dumbness score, decisions, rounds, the shape of one question, and previews. This skill adds only what is requirement-specific.
 3. **One decision per question.** A round may hold several questions, but never two decisions in one question.
 
@@ -20,7 +20,7 @@ The test for every question:
 
 > Would this answer still matter if we threw away every line of code and rebuilt it with different tools?
 
-Yes → requirement, ask it. No → implementation, out of bounds for this skill.
+Yes → requirement, ask it. No → implementation, which `/implement` asks; leave it out of this session.
 
 | Question                                                                   | Verdict        |
 | -------------------------------------------------------------------------- | -------------- |
