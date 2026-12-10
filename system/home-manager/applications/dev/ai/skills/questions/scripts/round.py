@@ -33,8 +33,8 @@ record  saves an answer the user typed in the terminal as the answer to the
         the round as answered.
 
 Draft shape (`decisions` and `previews` are optional). A draft with no
-questions shows only its decisions: `open` prints them, opens no page, and
-there is nothing to wait for.
+questions is a round of decisions only: it is shown and waited for like any
+other round, so the user confirms or changes the decisions.
 
   {
     "decisions": ["Rounds are saved in a temporary folder."],
@@ -374,7 +374,8 @@ def recommended(q):
 
 def reply_hint(rnd):
     if not rnd["questions"]:
-        return f'Reply like "{rnd["decisions"][0]["id"]}: <your change>" to change one.'
+        first = rnd["decisions"][0]["id"]
+        return f'Reply like "{first}: <your change>" to change one. "ok" confirms every decision.'
     first = rnd["questions"][0]
     example = f"{first['id']} {first['recommend']}"
     if rnd["decisions"]:
@@ -392,7 +393,8 @@ def decisions_markdown(rnd):
 
 def short_markdown(rnd, url):
     """The round as the user sees it in the terminal next to the page."""
-    lines = [f"**Round {rnd['round']}.** The full round, with previews, is open at {url}", ""]
+    what = "The full round, with previews," if rnd["questions"] else "The round"
+    lines = [f"**Round {rnd['round']}.** {what} is open at {url}", ""]
     lines += decisions_markdown(rnd)
     for q in rnd["questions"]:
         lines.append(f"**{q['id']}. {q['title']}** {q['eli5']}")
@@ -482,8 +484,6 @@ def answer_text(rnd, answer):
         return f"Round {n} was answered in the terminal:\n{answer['text']}"
     if answer["source"] == "closed":
         return f"Round {n} was closed without an answer."
-    if answer["source"] == "none":
-        return f"Round {n} had only decisions, so there was nothing to answer."
     lines = [f"Round {n} was answered on the page."]
     for q in rnd["questions"]:
         given = answer["answers"][q["id"]]
@@ -705,7 +705,8 @@ JS = """
   function update() {
     if (!S.open) return;
     var c = collect();
-    reply.textContent = c.same ? "Accept every recommendation and decision" : c.text;
+    var all = document.querySelector("#current .q") ? "Accept every recommendation and decision" : "Confirm every decision";
+    reply.textContent = c.same ? all : c.text;
   }
 
   if (S.open) {
@@ -738,7 +739,7 @@ JS = """
 
   function fail(why, text) {
     submit.disabled = false;
-    submit.textContent = "Submit answers";
+    submit.textContent = S.label;
     lbl.textContent = why + " Reply in the terminal with:";
     reply.textContent = text;
   }
@@ -951,14 +952,12 @@ def answered_summary(rnd, answer):
         return "answered in the terminal"
     if answer["source"] == "closed":
         return "closed without an answer"
-    if answer["source"] == "none":
-        return "decisions only"
     parts = []
     for q in rnd["questions"]:
         given = answer["answers"][q["id"]]
         parts.append(f"{q['id']} {given['choice']}" if "choice" in given else f"{q['id']} in your words")
     parts += [f"{d} changed" for d in answer.get("decisions", {})]
-    return "you answered " + ", ".join(parts)
+    return "you answered " + ", ".join(parts) if parts else "you confirmed every decision"
 
 
 def round_body(rnd, answer, session, editable):
@@ -992,15 +991,15 @@ def render_page(session, token):
     if earlier:
         earlier = f'<section class="earlier"><h2>Earlier rounds</h2>{earlier}</section>'
     banner = ""
+    label = "Submit answers" if rnd["questions"] else "Confirm decisions"
     if is_open:
         bar = '<div class="lbl" id="lbl">Your reply</div><div class="reply mono" id="reply"></div>'
-        button = '<button type="button" id="submit">Submit answers</button>'
+        button = f'<button type="button" id="submit">{label}</button>'
     else:
         done = {
             "page": "Your answers were sent.",
             "terminal": "You answered in the terminal.",
             "closed": "This round was closed without an answer.",
-            "none": "Decisions only. Change one in the terminal.",
         }[answer["source"]]
         sent = answer["source"] in ("page", "terminal")
         mark = '<span class="check" aria-hidden="true">✓</span>' if sent else ""
@@ -1008,7 +1007,7 @@ def render_page(session, token):
         banner = f'<div class="status{" sent" if sent else ""}" role="status">{mark}<div><strong>{done}</strong><p>{then}</p></div></div>'
         bar = f'<div class="lbl done" id="lbl">{mark}{done}</div><div class="reply" id="reply">{then}</div>'
         button = '<button type="button" id="submit" hidden></button>'
-    state = json.dumps({"round": n, "open": is_open, "token": token}).replace("<", "\\u003c")
+    state = json.dumps({"round": n, "open": is_open, "token": token, "label": label}).replace("<", "\\u003c")
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -1259,13 +1258,7 @@ def cmd_open(session, draft_path, text, no_browser):
         notes.append(f"Round {last} had no answer, so it is now closed. Use `record` for terminal answers.")
     n = (last or 0) + 1
     use_page = not text and browser_command("http://127.0.0.1/") is not None
-    if not draft["questions"]:
-        rnd = build_round(session, draft, base, n, "decisions")
-        save_json(os.path.join(session, f"round-{n}.json"), rnd)
-        write_answer(session, n, {"source": "none"})
-        print("\n".join(decisions_markdown(rnd) + [reply_hint(rnd)]))
-        notes.append("Only decisions, so there is nothing to wait for. Keep working.")
-    elif not use_page:
+    if not use_page:
         rnd = build_round(session, draft, base, n, "text")
         save_json(os.path.join(session, f"round-{n}.json"), rnd)
         print(full_markdown(rnd))

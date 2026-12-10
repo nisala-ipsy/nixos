@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Ship
 
-This skill is the conductor. It runs `/requirement` and `/implement` back to back, opens a draft PR, waits for its CI to go green, then runs independent checks and tests the result as its end user would with `/verify`. The run is done only when the PR can be merged. `/implement` runs in this session, so its questions go straight to the user and each fix is made where the code was read; its review and simplify passes, and every check after it, run in fresh subagents. The user is pulled in only for decisions that are theirs: requirement questions, `/implement`'s questions, and failures that retries could not fix.
+This skill is the conductor. It runs `/requirement` and `/implement` back to back, opens a draft PR, waits for its CI to go green, then runs independent checks and tests the result as its end user would with `/verify`. The run is done only when the PR can be merged. `/implement` runs in this session, so its questions go straight to the user and each fix is made where the code was read; its review and simplify passes, and every check after it, run in fresh subagents. The user is pulled in only for decisions that are theirs: requirement questions in `/requirement`, implementation questions in `/implement`, confirming the decisions each of them made, and failures that retries could not fix.
 
 Usage: `/ship [--critical] [<fuzzy requirement> | <goal> | #<issue>]`
 
@@ -146,7 +146,7 @@ The verdict is FAIL when any row fails or any problem is listed.
 
 "Prototype" in a `/ship` run always means: show me a few, I pick the best, and the pick is what we ship. It is never a request to build prototypes and stop. Do not ask whether to stop after the prototypes or ship the pick — the pick ships, through every remaining stage.
 
-Run this inside stage 2, after `/implement`'s Analyze and Decide steps and before its Implement step. In Decide, do not ask the Type 1 forks you will make the prototypes differ on; the pick settles them. Ask every other question as usual.
+Run this inside stage 2, after `/implement`'s Analyze and Decide steps and before its Implement step. In Decide, do not ask the forks you will make the prototypes differ on; the pick settles them. Ask every other question as usual.
 
 1. **Build 2–3 prototypes**, or as many as the user named, never more than 3. Each one takes a genuinely different direction: a different approach at a fork, or a different design for UI work. Pick the directions yourself from the analysis; ask only if the requirement leaves no basis to choose.
 2. **Each prototype runs.** It is a working, unpolished build of the requirement's core, enough to judge the direction — not the final code. Build each on its own `<goal>_prototype_<name>` branch in the goal's worktree (`<name>` short kebab-case), committed. Prototypes skip review, simplify and the checks; they never get pushed or a PR.
@@ -159,7 +159,7 @@ Run this inside stage 2, after `/implement`'s Analyze and Decide steps and befor
 
 Follow `/implement` steps 1–9 here: load the goal, analyze, decide, set up the workspace, implement, validate, review, fix, simplify. Its review (step 7) and simplify (step 9) run in subagents, as `/implement` says; the rest runs in this session.
 
-Ask `/implement`'s questions as its Decide step says, in rounds, following the `questions` skill. An answer that follows from what the user said in the requirement conversation needs no question. A question that unravels the requirement goes back through `/requirement` here instead. Question rounds do not count as retries.
+Ask `/implement`'s questions and show its decisions as its Decide step says, in rounds, following the `questions` skill, and wait for every round, including a round of decisions only. An answer that follows from what the user said in the requirement conversation needs no question; show it as a decision. A question that unravels the requirement goes back through `/requirement` here instead. Question rounds do not count as retries.
 
 #### Gate — after every code change
 
