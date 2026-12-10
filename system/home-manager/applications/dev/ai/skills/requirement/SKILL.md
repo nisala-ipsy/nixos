@@ -34,14 +34,16 @@ When a tool choice leaks into the user's world, rewrite it as the consequence th
 
 ## Running the session
 
-1. **Restate the fuzzy requirement** in one or two sentences and confirm the restatement is right. If it is too fuzzy to even restate, the restatement attempt _is_ the first question.
+1. **Restate the fuzzy requirement** in one or two sentences and ask whether the restatement is right, as an approval question in the first round (see the `questions` skill's Approving a document). If it is too fuzzy to even restate, the restatement attempt _is_ the first question.
 2. **Grill breadth-first.** Sweep the whole space before going deep on any corner; depth on a corner that later gets cut is wasted. Cover at least: who uses it, what "done" looks like and how anyone would observe it, what it must do, what it must never do, what happens on failure, and what is explicitly out of scope.
 3. **Track the answers visibly.** After each answer, briefly note what is now decided and what has been ruled out.
 4. **Stop when nothing is left that only the user can answer.**
 
 ## Documenting the requirement
 
-When the requirement is clear, first **summarize it back in full** — every section of the document below, as it will be written. Print the summary as regular output, then ask in one sentence whether it is correct. Get a "yes, that's it" before writing anything down.
+When the requirement is clear, first **summarize it back in full** — every section of the document below, as it will be written — and ask the user to approve it on the page, following the `questions` skill's Approving a document: one question, "Is this requirement right?", with the full summary as its `document`. Do not print the summary in the terminal.
+
+When the user asks for changes or asks questions, update the summary, answer them, and ask any new questions in the next round, with the updated summary as a new approval question in that round. Write nothing down until the user picks "Yes" with nothing else written.
 
 Then write it to `.ship/<goal>/requirement/requirement.md` under the repo root, where `<goal>` is a short kebab-case description of what we are trying to achieve (e.g. `record-screen-demos`). This is the only place the requirement lives; never ask where to keep it, and never put it in a ticket. `.ship/` is local working state, never committed: before writing anything under it, create `.ship/.gitignore` containing `*` if it is missing, so git ignores the directory in every checkout.
 
@@ -90,5 +92,5 @@ Once the requirement document is saved, the workflow's next step is `/implement 
 - Never ask a question that scores 3 or more on the `questions` skill's dumbness score.
 - Never bundle multiple decisions into one question's options — each option must answer the question as asked, not add extra scope rulings on top.
 - Never break a `questions` skill rule — the dumbness score, decisions, rounds, the option cap, or previews.
-- Never document before the user has confirmed the full summary.
+- Never document before the user has approved the full summary on the page.
 - Never leave an open question in the document that could have been asked and answered during the session.
