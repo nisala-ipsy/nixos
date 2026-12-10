@@ -77,7 +77,7 @@ Ask only when the code, the docs, your notes and your tools cannot answer. That 
 - **Credentials.** A login, an API token, a test account. Ask for test credentials, never a real user's.
 - **What "correct" looks like.** The requirement does not say, and the before/after difference does not settle it.
 
-Every question passes the `questions` skill first, one at a time. Save each answer that will still hold next time (see Remembering) before carrying on.
+Every question passes the `questions` skill first. Save each answer that will still hold next time (see Remembering) before carrying on.
 
 When `/ship` runs this skill in a subagent, you cannot reach the user. Stop instead, and return the questions with what each one blocks; `/ship` asks them, saves the answers, and starts you again with them.
 

@@ -42,7 +42,7 @@ Every fix after stage 4 is committed, gated and pushed, and goes back through st
 When the argument holds no requirement, goal or issue (`--critical` alone counts as none), offer the work that is waiting and let the user pick one:
 
 1. Run `~/.agents/skills/ship/scripts/tasks.py list` (Claude Code: `~/.claude/skills/ship/scripts/tasks.py`). It prints, numbered, the unfinished goals under `.ship/` (no open or merged PR from the goal's branch yet) and the open GitHub issues labelled `agent:ship` (no open or merged PR closes them yet), each with how far it got. Then it prints the tasks other agents hold, and any source it could not read.
-2. Show the list as printed, then ask which task to work on, following the `questions` skill: with up to 3 tasks, one option per task in the ask-question tool; with more, in plain text, answered with the task's number. Ask even when only one task is listed: which work starts is the user's call. With none, say there is nothing to ship, and stop.
+2. Show the list as printed, then ask which task to work on, following the `questions` skill: with up to 3 tasks, one option per task; with more, in plain text, answered with the task's number. Ask even when only one task is listed: which work starts is the user's call. With none, say there is nothing to ship, and stop.
 3. Claim the pick (see below). When another agent claimed it while the user was choosing, say so, list again, and ask again.
 
 Never offer a task listed as taken. When the user asks for one anyway, say which agent holds it, and claim it with `--force` only once they confirm.
@@ -151,7 +151,7 @@ Run this inside stage 2, after `/implement`'s Analyze and Decide steps and befor
 1. **Build 2–3 prototypes**, or as many as the user named, never more than 3. Each one takes a genuinely different direction: a different approach at a fork, or a different design for UI work. Pick the directions yourself from the analysis; ask only if the requirement leaves no basis to choose.
 2. **Each prototype runs.** It is a working, unpolished build of the requirement's core, enough to judge the direction — not the final code. Build each on its own `<goal>_prototype_<name>` branch in the goal's worktree (`<name>` short kebab-case), committed. Prototypes skip review, simplify and the checks; they never get pushed or a PR.
 3. **Show them.** For each: its name, what sets it apart in one line, and the evidence to judge it — screenshots for anything visual, a command and its output for a CLI or service, the key part of the diff otherwise. Send screenshots to the user where the environment allows (Claude Code: SendUserFile).
-4. **Ask which one ships**, following the `questions` skill: one option per prototype in the ask-question tool. This is the only question prototypes add. A pick that combines prototypes ("A, with B's layout") is a valid answer.
+4. **Ask which one ships**, following the `questions` skill: one option per prototype. This is the only question prototypes add. A pick that combines prototypes ("A, with B's layout") is a valid answer.
 5. **Make the pick the goal.** Record it in the decisions file under `## Prototypes` (each prototype in one line, and the pick with the user's reason if they gave one). Then `git checkout -B <goal> <goal>_prototype_<pick>` in the worktree, and delete the other prototype branches.
 6. **Carry on with stage 2 from its Implement step**, finishing the picked prototype to production standard, then every check and the PR as usual.
 
@@ -159,7 +159,7 @@ Run this inside stage 2, after `/implement`'s Analyze and Decide steps and befor
 
 Follow `/implement` steps 1–9 here: load the goal, analyze, decide, set up the workspace, implement, validate, review, fix, simplify. Its review (step 7) and simplify (step 9) run in subagents, as `/implement` says; the rest runs in this session.
 
-Ask `/implement`'s questions as its Decide step says, one at a time, following the `questions` skill. An answer that follows from what the user said in the requirement conversation needs no question. A question that unravels the requirement goes back through `/requirement` here instead. Question rounds do not count as retries.
+Ask `/implement`'s questions as its Decide step says, in rounds, following the `questions` skill. An answer that follows from what the user said in the requirement conversation needs no question. A question that unravels the requirement goes back through `/requirement` here instead. Question rounds do not count as retries.
 
 #### Gate — after every code change
 

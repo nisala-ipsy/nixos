@@ -1,6 +1,6 @@
 ---
 name: requirement
-description: Turn a fuzzy, half-formed requirement into a sharp, scoped requirement document by asking the user one question at a time. Only use when the user explicitly runs the /requirement command; never trigger on your own.
+description: Turn a fuzzy, half-formed requirement into a sharp, scoped requirement document by asking the user questions in rounds. Only use when the user explicitly runs the /requirement command; never trigger on your own.
 disable-model-invocation: true
 ---
 
@@ -11,8 +11,8 @@ This skill is requirement analysis. The user arrives with a fuzzy requirement �
 Three rules hold the whole skill up. Everything below is detail.
 
 1. **Ask about the requirement, never about implementation.** The user decides what it must do. How to build it is decided later, by you, outside this session.
-2. **Every question passes the `questions` skill.** It owns the dumbness score, the shape of one question, and the ask-question tool. This skill adds only what is requirement-specific.
-3. **One question per turn.** Never stack questions, never ask two things in one message.
+2. **Every question passes the `questions` skill.** It owns the dumbness score, decisions, rounds, the shape of one question, and previews. This skill adds only what is requirement-specific.
+3. **One decision per question.** A round may hold several questions, but never two decisions in one question.
 
 ## Requirement or implementation?
 
@@ -41,7 +41,7 @@ When a tool choice leaks into the user's world, rewrite it as the consequence th
 
 ## Documenting the requirement
 
-When the requirement is clear, first **summarize it back in full** — every section of the document below, as it will be written. Print the summary as regular output, never inside the ask-question tool; the tool's question is only a short "Is this summary correct?". Get a "yes, that's it" before writing anything down.
+When the requirement is clear, first **summarize it back in full** — every section of the document below, as it will be written. Print the summary as regular output, then ask in one sentence whether it is correct. Get a "yes, that's it" before writing anything down.
 
 Then write it to `.ship/<goal>/requirement/requirement.md` under the repo root, where `<goal>` is a short kebab-case description of what we are trying to achieve (e.g. `record-screen-demos`). This is the only place the requirement lives; never ask where to keep it, and never put it in a ticket. `.ship/` is local working state, never committed: before writing anything under it, create `.ship/.gitignore` containing `*` if it is missing, so git ignores the directory in every checkout.
 
@@ -88,9 +88,7 @@ Once the requirement document is saved, the workflow's next step is `/implement 
 - Never run unless the user explicitly invoked this skill or `/ship`.
 - Never ask an implementation question.
 - Never ask a question that scores 3 or more on the `questions` skill's dumbness score.
-- Never ask more than one question per turn.
 - Never bundle multiple decisions into one question's options — each option must answer the question as asked, not add extra scope rulings on top.
-- Never break a `questions` skill rule — the option cap, the escape hatch, or the ask-question tool.
+- Never break a `questions` skill rule — the dumbness score, decisions, rounds, the option cap, or previews.
 - Never document before the user has confirmed the full summary.
-- Never put the summary inside the ask-question tool.
 - Never leave an open question in the document that could have been asked and answered during the session.

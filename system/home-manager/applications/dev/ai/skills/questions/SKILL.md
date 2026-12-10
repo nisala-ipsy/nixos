@@ -1,17 +1,19 @@
 ---
 name: questions
-description: Decide whether a question is worth the user's attention before it is asked, and ask the ones that are. Use whenever you are about to ask the user anything — in any skill or session — or when a skill tells you to ask. Runs each candidate through the dumbness score, blocks questions you can answer yourself, and defines the shape of one question plus how to use the agent's native ask-question tool.
+description: Decide which questions are worth the user's attention, show every other one as a decision the agent made, and ask the rest in rounds on a local web page that previews each answer. Use whenever you are about to ask the user anything — in any skill or session — or when a skill tells you to ask. Runs each candidate through the dumbness score, turns blocked questions into visible decisions the user can correct, words each question as a plain-English short version plus a full explanation, previews what each option would look like (a screen, a REST call, a function call, a command, a config change, a message), and shows the round with scripts/round.py.
 ---
 
 # Questions
 
-The user's attention is the scarcest resource in the session, and every question spends it — whether or not the answer was ever needed. This skill decides which questions reach the user, kills the rest, and defines how the survivors are asked.
+The user's attention is the scarcest resource in the session, and every question spends it — whether or not the answer was ever needed. This skill decides which questions reach the user, turns the rest into decisions the user can see and correct, and defines how the survivors are asked.
 
-Three rules hold the whole skill up. Everything below is detail.
+Five rules hold the whole skill up. Everything below is detail.
 
 1. **Ask only what is the user's to decide.** Facts you can fetch, defaults any competent engineer would pick, and choices that do not change the work are yours — decide them and move on.
-2. **Score before you ask.** Run every candidate through the dumbness score. A high score means the question does not go to the user; it comes back to you to resolve.
-3. **One decision per question.** Never bundle decisions, and never ask two things in one message.
+2. **Score before you ask, and show what you decided.** A question that fails the dumbness score does not reach the user as a question. You decide it, and the decision is shown to the user, so they can correct it.
+3. **Ask in rounds.** A round holds every question you can ask now, up to 5. Each question holds one decision.
+4. **Preview every answer.** Each option shows what it would look like — a screen, an API call, a function call, a command — whenever it leads to something the user can see, call, run or read.
+5. **Write for a reader whose first language is not English.** A short, plain version first, then a full explanation in complete sentences.
 
 ## The dumbness score
 
@@ -38,11 +40,13 @@ Score every candidate before it reaches the user. Add the points for each flag i
 
 **0 — ask it.** A real decision only the user can make.
 
-**1–2 — sharpen first.** Fix the options, split the bundle, read the code, or spike it, then re-score. Ask only what reaches 0.
+**1–2 — sharpen first.** Fix the options, split the bundle, read the code, or spike it, then re-score. Ask only what reaches 0. What cannot reach 0 becomes a decision.
 
-**3 or more — do not ask.** The question is not worth the user's attention. Resolve it yourself — decide with the obvious default, or go get the missing fact — then record what you chose and why, and carry on. Escalate only if you genuinely cannot proceed without the user, and then say plainly what blocks you.
+**3 or more — decide it.** Resolve it yourself — take the obvious default, or go get the missing fact — and add it to the decisions you show the user. When you genuinely cannot proceed without the user, ask it as a question in the round instead (see Facts you cannot reach).
 
 The score gates the question, not the topic. A question can be weighty and still score 0; a question can sound reasonable and still score 3 because one option is nonsense. Score the question.
+
+When the user asks to decide something with you ("figure out how it should look with me"), the questions in that area are theirs. **Cheaply reversible** and **Speculative** do not count against them.
 
 ### Ask yourself first
 
@@ -60,7 +64,7 @@ Only a question that survives all five is the user's to answer.
 
 > The voice should run as a background service so it is always available, or only while Neovim is open?
 
-Nobody would tie a home-automation voice to an open editor. The second option is absurd, so the "choice" is not a choice: it scores +3 for an obvious default and never reaches the user. The agent picks the background service, notes the assumption, and moves on.
+Nobody would tie a home-automation voice to an open editor. The second option is absurd, so the "choice" is not a choice: it scores +3 for an obvious default and never reaches the user. The agent picks the background service and shows it as a decision: "The voice runs as a background service, so it is always available."
 
 ## Whose decision is it?
 
@@ -71,50 +75,125 @@ Each workflow has its own territory, but this skill's rules apply to every quest
 Yes → the user's world. It may be asked, if it survives the score.
 No → implementation. Yours to decide; never ask.
 
+## Decisions
+
+Every question that does not reach the user becomes a decision. Before, these vanished; the user could not see them, so they could not catch a wrong one. Now each one is shown.
+
+- **State the decision, not the reason.** One or two short sentences saying what you chose, as a fact: "Rounds are saved in a temporary folder." Not why you chose it, and not which flag it tripped; the user asks if they want the reason. What the user will notice is part of the decision, not a reason: "The app moves through pages with a cursor, so it cannot jump straight to page 7."
+- **A looked-up fact is a decision too.** Say what you found and where: "The API is served under `/api/v1` (from `routes.ts`)." You may have misread it.
+- **So is your reading of an unclear answer.** When the user's words could mean two things and you picked one, show the one you picked.
+- **A decision that depends on an open question waits.** If it only matters for one answer, leave it for a later round, or put it in that option's description.
+- **Do not wait for a confirmation.** Show the decisions and keep working. When a round has questions, its decisions go in the same round, above the questions. When there are no questions, still show the decisions with `round.py open`, using a draft whose `questions` list is empty: it numbers them and prints them for your reply, and there is nothing to wait for.
+- **Leave out the trivial.** Implementation details nobody would ever have asked about — a variable name, a loop — are not decisions. A decision is something you would otherwise have asked.
+
+### Facts you cannot reach
+
+**Self-answerable** and **Fact, not decision** count only for facts you can reach. Some facts that change the work are out of reach: how another team's service behaves, what the user's logs show, a system you have no access to. For those:
+
+- **A safe assumption exists** → make it a decision, and say it is an assumption and why you cannot check it: "I assume the payments service accepts an `Idempotency-Key` header. Its docs are not in this repo."
+- **No safe assumption exists** → ask it as a question in the round. Give the likely answers as options, such as "Yes", "No" and "I don't know", and say in each option's description what you will do in that case.
+- **Access or data only the user has** — a token, a list of devices, a URL → ask it as a question whose options are the ways forward, such as "I'll give you read access" and "Build it with sample rooms for now". The user can type a list in the own-words box. Never ask for a secret on the page; ask the user to put it in an environment variable or a file, and to tell you where.
+
+## Rounds
+
+A round is every question you can ask now, shown together, plus the decisions you made since the last round.
+
+- **Ask the frontier.** The frontier is every open question whose answer does not depend on another open question. Ask it all in one round. A question that depends on an answer you have not heard yet waits for a later round.
+- **At most 5 questions.** More than that and the user skims. The rest wait for the next round, most important first.
+- **IDs never repeat.** Questions are Q1, Q2… and decisions D1, D2…, counting on across the whole session, so "Q4" means one thing for good. `round.py` gives them in draft order, continuing from the last round, so you know them before you run it and can use them in the round's own text.
+- **A yes-or-no check is not a round.** Confirming something you just printed — a summary, a plan — is one plain sentence in your reply, not a round.
+
 ## The shape of one question
 
-1. **One decision, answerable in a word.** The options are direct answers to that one question. A topic holding several decisions becomes a chain: ask a gate question first, then only the branches its answer makes relevant.
-2. **Explain first.** One plain sentence for the question itself, then enough context to see why it matters and what depends on the answer.
-3. **At most 3 options, best first.** Think of every reasonable answer, then present only the top 3. For each: what it means in practice, why you would pick it, what it costs. Mark the recommendation and give the one-line reason.
-4. **Keep the escape hatch.** The user can always answer in their own words. The agent's tool supplies it, or you add it in plain text (see below). It never smuggles in a second decision.
+Each question in the draft has these parts. The page shows them in this order.
 
-## Using the agent's ask-question tool
+| Field       | Shown as     | What it holds                                                                                                                   |
+| ----------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `title`     | The heading  | The question itself, one decision, ending with "?".                                                                             |
+| `eli5`      | In short     | At most 2 short sentences: what the problem is, explained to a smart 10-year-old. No jargon.                                    |
+| `details`   | More detail  | Full sentences: why it matters, what depends on the answer, how the options differ.                                             |
+| `options`   | Option cards | 2 or 3, best first. Each has a `label`, a `description` (what it means in practice, why you would pick it, what it costs), and `previews`. |
+| `recommend` | Recommended  | The letter of the option you would pick.                                                                                        |
+| `why`       | Why A        | One or two sentences on why that option.                                                                                        |
 
-Prefer the native structured question tool when the agent has one. It keeps the answer short, renders the options, and makes "none of these" first-class.
+Think of every reasonable answer, then keep only the top 3. Never offer an option you already know is absurd; if one option is absurd, the question scores 3 and becomes a decision. Each option answers the question as asked; it never smuggles in a second decision. The page always lets the user answer in their own words, so never add a "none of these" option.
 
-- **Pi** — no structured tool; ask in plain text.
-- **Claude Code** — `AskUserQuestion`.
-- **Anything else** — its structured question tool if it has one; otherwise ask in plain text.
+## Plain English
 
-When the tool is available:
+The user reads English as a second language. Unclear writing costs them more than it costs you to fix it.
 
-- **One decision per question.** The tool may accept several questions at once; that is not a licence to bundle. Do not use the multi-question form to sneak a second decision into the first.
-- **2–3 options.** The recommendation goes first and is marked. Each option gets a short label and a description of the trade-off.
-- **Do not author the escape hatch.** The tool appends its own "Type something" row. Adding a "None of these" option on top of it duplicates it.
-- **Keep the question short.** The tool's dialog clips long text and cannot be scrolled. Print the context, summaries, and anything longer than a sentence or two as regular output first; the tool's question is one short sentence.
-- **The header is a topic, not a sentence.** A few words, not the whole question.
-- **`multiSelect` only when several answers can be true at once.** Otherwise it is a single choice.
-- **A preview only when the options are artifacts to compare** — a layout, a schema, a config — never for a plain preference.
+- **Full sentences.** Each one has a subject and a verb and ends with a full stop. No note-style fragments, and no arrows or slashes standing in for words.
+- **Short sentences.** At most 25 words in `eli5`, at most 30 elsewhere. `round.py` rejects longer ones.
+- **Everyday words.** No idioms, no slang, and no phrasal verbs with a hidden meaning ("roll out", "spin up", "bake in"). Say "release", "start", "include".
+- **Explain each technical term** the first time, in a few words, unless the user used it first.
+- **Name things the way the user sees them**: "the settings page", not `SettingsController`, unless the code itself is the subject.
 
-When the tool is unavailable, ask in plain text: numbered options, recommendation first, and "None of these — let me explain" last.
+| Bad                                      | Good                                                                                       |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------ |
+| "Retry cfg — code vs yaml vs admin UI?"  | "Calls to the orders API sometimes fail. We retry them, and the limit must live somewhere." |
+| "Perf hit on cold start, meh DX."        | "The app starts about 2 seconds slower. Developers also have to restart it after each change." |
 
-## After you ask
+## Previews
 
-Stop and wait. Then handle what comes back:
+A preview shows what the user gets with each option, so they compare results, not descriptions.
 
-- **A listed option** — record it and move on.
-- **Their own answer** — record their words; if it reshapes earlier answers, say so.
-- **A question back at you** — answer it, then re-ask. If the reply shows the question missed the mark, rework it first — break it down, sharpen it, replace the options — then ask again.
-- **"You decide" or silence** — take the recommendation, say which one you took, move on.
+- **When.** Give each option a preview whenever it leads to something the user can see, call, run or read. Skip previews only when no option has anything like that, as in "Which task first?".
+- **Same kind across options**, so the cards compare side by side: three screens, or three API calls.
+- **Real names.** Use the project's real endpoints, function names, paths, fields and sample data. Read the code first. A preview with invented names misleads.
+- **Can't see the real thing?** When the real screen or data is out of reach, a plain sketch with sample values is still better than nothing. Say so in the caption: "Sketch with sample rooms; the real sensors are not readable from here."
+- **Don't answer one question in another's preview.** When another open question decides some content, use neutral placeholders there, such as grey bars.
+- **Only the part that changes.** The call and its result, the changed lines of the config — not the whole file. Aim for 15 lines or fewer.
+- **Several per option is fine** when the answer shows up in two places, such as a screen and the API call behind it.
+
+| Kind    | Use it for                                                       | Keys                                                     |
+| ------- | ---------------------------------------------------------------- | -------------------------------------------------------- |
+| `ui`    | A screen or a component, drawn as real HTML in a white frame with no padding | `html` (inline styles, its own padding and background; no scripts), `alt` |
+| `image` | A screenshot or diagram that already exists as a file            | `path` (png, jpg, gif, webp, svg), `alt`                 |
+| `http`  | A REST call and its response                                     | `method`, `path`, and `headers`, `body`, `status`, `response_headers`, `response` |
+| `cli`   | A command and what it prints                                     | `command` (a string or a list), `output`                 |
+| `code`  | A function call and what it returns, a config file, a data shape | `code`, `lang`                                           |
+| `diff`  | A change to an existing file                                     | `file`, `diff` (lines starting with `+`, `-` or a space) |
+| `text`  | A message the user reads: an error, an email, a notification, a log line | `text`                                           |
+
+Every kind also takes a `caption`, which replaces the default label above the preview ("REST call", "Command"). Use it to say what the preview is: "Function call", "SMS the user gets", "Change to `config/http.yaml`".
+
+## Asking a round
+
+Every round goes through `scripts/round.py` in this skill's directory (`~/.agents/skills/questions/scripts/round.py`; it needs `python3`). It checks the round against the rules above, gives the IDs, and shows the round the same way whichever agent wrote it. Its full usage and the draft's JSON shape are at the top of the file.
+
+1. **Start a session** on the first round of the conversation: `round.py new` prints a folder. Keep using it for every later round, so the IDs keep counting.
+2. **Write the round as JSON**, in any file you can write, or pass it on stdin with `-` as the draft path. An image path in a preview is relative to the draft file, or to the current folder for stdin.
+3. **Show it**: `round.py open <session> <draft.json>`. When it lists problems, fix them all and run it again. It opens the page in the user's browser; if a page from this session is already open, that page loads the new round by itself.
+4. **Put its stdout in your reply exactly as printed.** It is the short version of the round, with the page link. The lines on stderr start with `note:` and are for you only; leave them out. Anything else you need to tell the user goes before the round, in a sentence or two.
+5. **Wait for the answer**: `round.py wait <session>`. If your agent can run a command in the background and be woken when it exits, run it that way and end your turn. Otherwise run it in the foreground with `--timeout` below your tool's time limit, and run it again whenever it exits with 124.
+
+The user can answer on the page or in the terminal. When they reply in the terminal, save the reply with `round.py record <session> "<their reply>"`: the page then shows the round as answered, and a running `wait` exits with it.
+
+Where no browser can open, `open` prints the whole round instead of the short version. Put that in your reply, wait for the user's answer in the terminal, and save it with `record`.
+
+Never open a new round while one is unanswered; `open` closes the unanswered round without an answer.
+
+## After the answers
+
+`wait` prints each answer next to its question. Handle each one:
+
+- **An option** — act on it.
+- **Their own words** — use their words. If they change earlier answers, say so.
+- **A changed decision** — apply the change, and redo any work that was built on the old decision.
+- **"ok", or Submit with nothing changed** — every recommendation and decision stands.
+- **A question back at you** — answer it. If it shows the question missed the mark, rework the question and ask it again in the next round.
+- **"You decide"** — take your recommendation and list it as a decision in the next round.
+- **Anything else they wrote** (`Also said`) — treat it as a message from the user.
 
 ## Never
 
-- Never ask a question that scores 3 or more on the dumbness score.
+- Never ask a question that scores 3 or more on the dumbness score. Decide it and show the decision.
+- Never decide in place of a question without showing the decision.
 - Never ask for a fact you can look up.
+- Never ask anything outside a round, except a yes-or-no check of something you just printed. A question in plain text next to the round is one the page cannot answer.
 - Never ask a question whose answer does not change the work.
 - Never bundle several decisions into one question.
-- Never present more than 3 options.
-- Never put long context or summaries inside the ask-question tool; print them as regular output.
-- Never ask more than one question per turn.
-- Never author a "None of these" escape hatch when the tool already supplies one.
-- Never present an option you already know is absurd; if it is absurd, drop it and decide.
+- Never put two questions in one round when one answer depends on the other.
+- Never present more than 3 options, or an option you already know is absurd.
+- Never invent names in a preview when you can read the real ones.
+- Never write a round by hand. Always show it with `round.py`, and put its output in your reply as printed.
