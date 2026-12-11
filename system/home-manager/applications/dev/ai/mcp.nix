@@ -33,6 +33,24 @@ let
   '';
 
   /**
+    On macOS the server launches the installed Google Chrome. Linux hosts have
+    no Chrome, so it is pointed at nix's Chromium, which needs the same
+    LD_LIBRARY_PATH reset as the Playwright one above.
+  */
+  chromeDevtoolsMcp = pkgs.writeShellScript "chrome-devtools-mcp" (
+    if pkgs.stdenv.isDarwin then
+      ''
+        exec npx -y chrome-devtools-mcp@latest --no-usage-statistics "$@"
+      ''
+    else
+      ''
+        unset LD_LIBRARY_PATH
+        exec npx -y chrome-devtools-mcp@latest --no-usage-statistics \
+          --executablePath ${lib.getExe pkgs.chromium} "$@"
+      ''
+  );
+
+  /**
     Slack's MCP has no dynamic client registration, so each client needs a
     pre-registered Slack app. The IDs below are the public ones Slack's docs
     give for Claude Code and Cursor (docs.slack.dev/ai/slack-mcp-server);
@@ -72,6 +90,9 @@ let
         command = "${playwrightMcp}";
         args = lib.optional cfg.playwright.headless "--headless";
       };
+    }
+    // lib.optionalAttrs cfg.chrome-devtools.enable {
+      chrome-devtools.command = "${chromeDevtoolsMcp}";
     }
     // lib.optionalAttrs cfg.context7.enable {
       context7.command = lib.getExe pkgs.context7-mcp;
