@@ -757,6 +757,13 @@ with lib;
               description = "Run the Playwright MCP browser headless (for hosts without a display)";
             };
           };
+          chrome-devtools = {
+            enable = mkOption {
+              type = types.bool;
+              default = false;
+              description = "Chrome DevTools MCP server (chrome-devtools-mcp, via npx; Google Chrome on macOS, nix Chromium on Linux)";
+            };
+          };
           context7 = {
             enable = mkOption {
               type = types.bool;

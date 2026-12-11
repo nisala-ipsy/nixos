@@ -134,6 +134,7 @@
         mcp = {
           nixos.enable = true;
           playwright.enable = true;
+          chrome-devtools.enable = true;
           context7.enable = true;
           svelte.enable = true;
           nextjs.enable = true;
